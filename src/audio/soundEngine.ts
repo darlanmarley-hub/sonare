@@ -1,4 +1,15 @@
-import type { Exercise, TimeSignatureId } from '../music/types';
+import { CacheStorage, Soundfont } from 'smplr';
+import type { Exercise, InstrumentId, TimeSignatureId } from '../music/types';
+
+const SOUNDFONT_MAP: Record<InstrumentId, string> = {
+  clarinet: 'clarinet',
+  alto_sax: 'alto_sax',
+  tenor_sax: 'tenor_sax',
+  trumpet: 'trumpet',
+  flute: 'flute',
+  trombone: 'trombone',
+  euphonium: 'french_horn',
+};
 
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -38,10 +49,57 @@ class SoundEngine {
   private timers: number[] = [];
   private activeNodes: AudioNode[] = [];
 
+  // Real SoundFont instruments cache
+  private soundfonts = new Map<InstrumentId, Soundfont>();
+  private soundfontReady = new Map<InstrumentId, boolean>();
+  private loadingPromises = new Map<InstrumentId, Promise<void>>();
+
   // Drone state
   private droneOsc: OscillatorNode | null = null;
   private droneGain: GainNode | null = null;
   private droneActive = false;
+
+  public preloadInstrument(instrumentId: InstrumentId): Promise<void> {
+    if (this.soundfontReady.get(instrumentId)) {
+      return Promise.resolve();
+    }
+    const existing = this.loadingPromises.get(instrumentId);
+    if (existing) {
+      return existing;
+    }
+
+    const ctx = this.ensureContext();
+    const sfName = SOUNDFONT_MAP[instrumentId] ?? 'clarinet';
+    let storage: CacheStorage | undefined;
+    try {
+      if (typeof caches !== 'undefined') {
+        storage = new CacheStorage('sonare-soundfonts-v1');
+      }
+    } catch {
+      storage = undefined;
+    }
+
+    const sf = new Soundfont(ctx, {
+      instrument: sfName,
+      kit: 'MusyngKite',
+      volume: 110,
+      ...(storage ? { storage } : {}),
+    });
+
+    this.soundfonts.set(instrumentId, sf);
+
+    const promise = sf.ready
+      .then(() => {
+        this.soundfontReady.set(instrumentId, true);
+      })
+      .catch(() => {
+        // Fallback to synth if offline or CDN unavailable
+        this.soundfontReady.set(instrumentId, false);
+      });
+
+    this.loadingPromises.set(instrumentId, promise);
+    return promise;
+  }
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
@@ -71,6 +129,13 @@ class SoundEngine {
       }
     }
     this.activeNodes = [];
+    for (const sf of this.soundfonts.values()) {
+      try {
+        sf.stop();
+      } catch {
+        // ignore
+      }
+    }
   }
 
   private playClick(when: number, accented: boolean) {
@@ -97,8 +162,26 @@ class SoundEngine {
     when: number,
     durationSec: number,
     midi: number,
+    instrumentId: InstrumentId,
     articulation?: string
   ) {
+    const effectiveDur =
+      articulation === 'staccato'
+        ? Math.min(durationSec * 0.5, 0.22)
+        : durationSec * 0.92;
+
+    const sf = this.soundfonts.get(instrumentId);
+    if (sf && this.soundfontReady.get(instrumentId)) {
+      const velocity = articulation === 'accent' ? 115 : 95;
+      sf.start({
+        note: midi,
+        time: when,
+        duration: effectiveDur,
+        velocity,
+      });
+      return;
+    }
+
     const ctx = this.ensureContext();
     const freq = midiToFreq(midi);
 
@@ -118,11 +201,6 @@ class SoundEngine {
 
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(Math.min(2800, freq * 4.5), when);
-
-    const effectiveDur =
-      articulation === 'staccato'
-        ? Math.min(durationSec * 0.5, 0.22)
-        : durationSec * 0.92;
 
     const peak = articulation === 'accent' ? 0.26 : 0.2;
 
@@ -158,6 +236,7 @@ class SoundEngine {
     this.stopPlayback();
     const ctx = this.ensureContext();
     this.isPlaying = true;
+    void this.preloadInstrument(exercise.instrument.id);
 
     const secPerQuarter = 60 / bpm;
     const metro = getMetronomeConfig(exercise.timeSignature);
@@ -199,9 +278,15 @@ class SoundEngine {
     exercise.measures.forEach((measure, mIdx) => {
       measure.notes.forEach((note, nIdx) => {
         const durSec = note.beats * secPerQuarter;
-        if (!note.isRest && options.playAudioNotes) {
-          this.playWindNote(noteOffsetSec, durSec, note.concertMidi, note.articulation);
-        }
+          if (!note.isRest && options.playAudioNotes) {
+            this.playWindNote(
+              noteOffsetSec,
+              durSec,
+              note.concertMidi,
+              exercise.instrument.id,
+              note.articulation
+            );
+          }
 
         const delayMs = Math.max(0, (noteOffsetSec - ctx.currentTime) * 1000);
         const timer = window.setTimeout(() => {
@@ -241,6 +326,7 @@ class SoundEngine {
 
     const ctx = this.ensureContext();
     this.isPlaying = true;
+    void this.preloadInstrument(exercises[0].instrument.id);
 
     const secPerQuarter = 60 / bpm;
     const firstMetro = getMetronomeConfig(exercises[0].timeSignature);
@@ -284,7 +370,13 @@ class SoundEngine {
         measure.notes.forEach((note, nIdx) => {
           const durSec = note.beats * secPerQuarter;
           if (!note.isRest && options.playAudioNotes) {
-            this.playWindNote(noteOffsetSec, durSec, note.concertMidi, note.articulation);
+            this.playWindNote(
+              noteOffsetSec,
+              durSec,
+              note.concertMidi,
+              ex.instrument.id,
+              note.articulation
+            );
           }
 
           const delayMs = Math.max(0, (noteOffsetSec - ctx.currentTime) * 1000);

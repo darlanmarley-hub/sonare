@@ -115,6 +115,7 @@ export function App() {
 
   useEffect(() => {
     localStorage.setItem('soprolab_instrument', instrumentId);
+    void soundEngine.preloadInstrument(instrumentId);
   }, [instrumentId]);
 
   const stopAudio = useCallback(() => {
