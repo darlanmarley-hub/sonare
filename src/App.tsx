@@ -638,10 +638,17 @@ export function App() {
                     startPlaybackAt(targetBeat);
                   }
                 };
+                const positionLabel = fullPageView
+                  ? activeFullNote
+                    ? `Ex. ${activeFullNote.exerciseIdx + 1} • C.${activeFullNote.measureIdx + 1}`
+                    : `${Math.floor(currentBeat)}t`
+                  : activeNote
+                  ? `C.${activeNote.measureIdx + 1}`
+                  : `${Math.floor(currentBeat)}t`;
                 return (
-                  <div className="flex items-center gap-2.5">
-                    <span className="font-mono text-[11px] text-slate-400 w-10 text-right shrink-0 select-none">
-                      {Math.floor(currentBeat)}t
+                  <div className="flex items-center gap-3 py-0.5">
+                    <span className="font-mono text-xs font-semibold text-indigo-300 min-w-[44px] text-right shrink-0 select-none">
+                      {positionLabel}
                     </span>
                     <input
                       type="range"
@@ -658,6 +665,11 @@ export function App() {
                           setIsPlaying(false);
                         }
                       }}
+                      onInput={(e) => {
+                        const nextBeat = Number((e.target as HTMLInputElement).value);
+                        setCurrentBeat(nextBeat);
+                        highlightNoteAtBeat(nextBeat);
+                      }}
                       onChange={(e) => {
                         const nextBeat = Number(e.target.value);
                         setCurrentBeat(nextBeat);
@@ -672,9 +684,9 @@ export function App() {
                       style={{
                         background: `linear-gradient(to right, #6366f1 ${pct}%, #334155 ${pct}%)`,
                       }}
-                      className="flex-1 h-2 rounded-full appearance-none cursor-pointer touch-none accent-indigo-400"
+                      className="sonare-scrubber flex-1 h-3.5 rounded-full appearance-none cursor-pointer touch-none"
                     />
-                    <span className="font-mono text-[11px] text-slate-400 w-10 shrink-0 select-none">
+                    <span className="font-mono text-xs text-slate-400 w-10 shrink-0 select-none">
                       {totalPlaybackBeats}t
                     </span>
                   </div>

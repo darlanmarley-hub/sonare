@@ -282,13 +282,13 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
   const activeRowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (autoScroll && isPlaying && activeRowRef.current) {
+    if (autoScroll && activeFullNote && activeRowRef.current) {
       activeRowRef.current.scrollIntoView({
         behavior: 'smooth',
         block: 'center',
       });
     }
-  }, [autoScroll, isPlaying, activeFullNote?.exerciseIdx, activeFullNote?.measureIdx]);
+  }, [autoScroll, isPlaying, activeFullNote]);
 
   // Exclude the trailing "Variação" step from the fixed book page
   const bookExercises = useMemo(() => {
@@ -302,8 +302,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
   return (
     <div className="space-y-0.5">
       {bookExercises.map(({ stepInfo, exercise }, exIdx) => {
-        const isActiveExercise =
-          isPlaying && activeFullNote?.exerciseIdx === exIdx;
+        const isActiveExercise = activeFullNote?.exerciseIdx === exIdx;
 
         return (
           <div
