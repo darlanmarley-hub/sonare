@@ -8,7 +8,7 @@ import type {
   NoteDuration,
 } from './types';
 
-export type LessonId = 'lesson1' | 'lesson2' | 'lesson3';
+export type LessonId = 'lesson1' | 'lesson2' | 'lesson3' | 'lesson4';
 
 interface LessonNoteDef {
   vexKey: string;
@@ -86,6 +86,25 @@ export const LESSONS: LessonMeta[] = [
       { step: 11, label: 'Ex. 9 (Mín.)', focus: 'Intervalos crescentes (2ª até 8ª) em Mínimas' },
       { step: 12, label: 'Ex. 10 (Dueto)', focus: 'Melodia principal do Dueto' },
       { step: 13, label: 'Variação', focus: 'Novo exercício aleatório no mesmo padrão' },
+    ],
+  },
+  {
+    id: 'lesson4',
+    title: 'Semínimas',
+    shortTitle: 'Semínimas',
+    steps: [
+      { step: 1, label: 'Ex. 1', focus: 'Semibreves, mínimas e semínimas (1 tempo)' },
+      { step: 2, label: 'Ex. 2', focus: 'Caminhando em semínimas: Dó-Si-Lá-Sol e volta' },
+      { step: 3, label: 'Ex. 3', focus: 'Combinações de semínimas e mínimas com Fá' },
+      { step: 4, label: 'Ex. 4', focus: 'Padrões descendentes e ascendentes em semínimas' },
+      { step: 5, label: 'Ex. 5', focus: 'Registro agudo e compasso repetido (%)' },
+      { step: 6, label: 'Ex. 6', focus: 'Graus conjuntos até o Mi agudo em semínimas' },
+      { step: 7, label: 'Ex. 7', focus: 'Saltos de 3ª e arpejo em semínimas' },
+      { step: 8, label: 'Ex. 8', focus: 'Saltos amplos com Si, Mi e Ré' },
+      { step: 9, label: 'Ex. 9', focus: 'Alternância de terças e arpejo final' },
+      { step: 10, label: 'Ex. 10', focus: 'Saltos até o Fá agudo em semínimas' },
+      { step: 11, label: 'Ex. 11 (Dueto)', focus: 'Melodia principal do Dueto em semínimas' },
+      { step: 12, label: 'Variação', focus: 'Novo exercício aleatório no mesmo padrão' },
     ],
   },
 ];
@@ -285,6 +304,9 @@ export function generateLessonExercise(
   step: number,
   seed: number
 ): Exercise {
+  if (lessonId === 'lesson4') {
+    return generateLesson4(instrumentId, step, seed);
+  }
   if (lessonId === 'lesson3') {
     return generateLesson3(instrumentId, step, seed);
   }
@@ -831,6 +853,212 @@ function generateLesson3(
       { label: 'Extensão Nova', value: `${u1.ptName} • ${u2.ptName} • ${u3.ptName} • ${u4.ptName}` },
       { label: 'Foco Técnico', value: 'Registro agudo, chave de oitava e apoio de ar' },
       { label: 'Compasso', value: '4/4 (Semibreves e Mínimas)' },
+    ],
+  };
+}
+
+function generateLesson4(
+  instrumentId: InstrumentId,
+  step: number,
+  seed: number
+): Exercise {
+  const instrument = INSTRUMENTS[instrumentId];
+  const config = LESSON_NOTES[instrumentId];
+  const t = instrument.transposeSemitones;
+  const clef = instrument.clef;
+
+  // Pool: 0=B4, 1=A4, 2=G4, 3=C5, 4=F#4, 5=E4, 6=F4, 7=D5, 8=E5, 9=F5, 10=G5
+  const pool: LessonNoteDef[] = [...config.l1, ...config.l2, ...config.l3];
+  const w = (idx: number) => makeLessonNote(pool[idx], 'w', 4, t);
+  const h = (idx: number) => makeLessonNote(pool[idx], 'h', 2, t);
+  const q = (idx: number) => makeLessonNote(pool[idx], 'q', 1, t);
+  const hr = () => makeLessonRest(clef, 'h', 2);
+
+  let rawBars: GeneratedNote[][] = [];
+
+  switch (step) {
+    case 1:
+      rawBars = [
+        [w(2)],
+        [h(1), h(1)],
+        [q(1), q(1), q(1), q(1)],
+        [h(2), hr()],
+        [w(3)],
+        [h(7), h(7)],
+        [q(7), q(7), q(7), q(7)],
+        [h(3), hr()],
+      ];
+      break;
+    case 2:
+      rawBars = [
+        [q(3), q(3), q(3), q(3)],
+        [q(0), q(0), q(0), q(0)],
+        [q(1), q(1), q(1), q(1)],
+        [h(2), hr()],
+        [q(2), q(2), q(2), q(2)],
+        [q(1), q(1), q(1), q(1)],
+        [q(0), q(0), q(0), q(0)],
+        [h(3), hr()],
+      ];
+      break;
+    case 3:
+      rawBars = [
+        [q(3), q(3), q(0), q(0)],
+        [h(3), h(0)],
+        [q(1), q(1), q(2), q(1)],
+        [h(2), h(2)],
+        [q(2), q(2), q(6), q(2)],
+        [h(2), h(1)],
+        [q(0), q(0), q(3), q(3)],
+        [h(7), h(7)],
+      ];
+      break;
+    case 4:
+      rawBars = [
+        [q(3), q(0), q(3), q(1)],
+        [h(0), h(0)],
+        [q(0), q(1), q(0), q(2)],
+        [h(1), h(1)],
+        [q(1), q(2), q(1), q(6)],
+        [h(2), h(2)],
+        [q(2), q(1), q(0), q(2)],
+        [h(3), h(3)],
+      ];
+      break;
+    case 5:
+      rawBars = [
+        [w(3)],
+        [w(7)],
+        [h(3), h(7)],
+        [h(3), h(7)],
+        [q(8), q(8), q(7), q(7)],
+        [q(3), q(3), q(0), q(0)],
+        [q(3), q(0), q(1), q(2)],
+        [w(3)],
+      ];
+      break;
+    case 6:
+      rawBars = [
+        [w(3)],
+        [w(7)],
+        [w(8)],
+        [w(3)],
+        [h(3), h(7)],
+        [h(8), h(7)],
+        [q(3), q(7), q(8), q(7)],
+        [w(3)],
+      ];
+      break;
+    case 7:
+      rawBars = [
+        [w(3)],
+        [w(7)],
+        [h(3), h(7)],
+        [h(0), h(7)],
+        [q(3), q(7), q(3), q(7)],
+        [q(3), q(7), q(3), q(7)],
+        [q(3), q(2), q(5), q(2)],
+        [w(3)],
+      ];
+      break;
+    case 8:
+      rawBars = [
+        [w(3)],
+        [w(8)],
+        [w(7)],
+        [w(3)],
+        [h(0), h(8)],
+        [h(7), h(3)],
+        [q(0), q(8), q(7), q(0)],
+        [w(3)],
+      ];
+      break;
+    case 9:
+      rawBars = [
+        [w(3)],
+        [w(8)],
+        [h(3), h(8)],
+        [h(0), h(7)],
+        [q(3), q(8), q(0), q(7)],
+        [q(3), q(8), q(0), q(7)],
+        [q(3), q(2), q(5), q(2)],
+        [w(3)],
+      ];
+      break;
+    case 10:
+      rawBars = [
+        [w(3)],
+        [w(7)],
+        [w(9)],
+        [w(7)],
+        [h(0), h(7)],
+        [h(9), h(7)],
+        [q(0), q(7), q(9), q(7)],
+        [w(3)],
+      ];
+      break;
+    case 11:
+      // Duet (Voice 1)
+      rawBars = [
+        [q(3), q(7), q(8), q(9)],
+        [h(10), h(8)],
+        [q(9), q(8), q(7), q(3)],
+        [w(0)],
+        [q(1), q(2), q(1), q(0)],
+        [h(3), h(7)],
+        [q(8), q(9), q(7), q(10)],
+        [w(8)],
+      ];
+      break;
+    default: {
+      let s = seed >>> 0;
+      const rand = () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      const pickPool = [5, 6, 2, 1, 0, 3, 7, 8, 9, 10];
+      const p = () => pickPool[Math.floor(rand() * pickPool.length)];
+      for (let m = 0; m < 7; m++) {
+        const r = rand();
+        if (r < 0.5) {
+          rawBars.push([q(p()), q(p()), q(p()), q(p())]);
+        } else if (r < 0.85) {
+          rawBars.push([h(p()), h(p())]);
+        } else {
+          rawBars.push([w(p())]);
+        }
+      }
+      rawBars.push([w(3)]);
+      break;
+    }
+  }
+
+  const measures: GeneratedMeasure[] = rawBars.map((notes, index) => ({
+    index,
+    notes,
+  }));
+
+  const stepInfo = LESSONS[3].steps.find((s) => s.step === step) ?? LESSONS[3].steps[0];
+
+  return {
+    id: `lesson4-${instrumentId}-step${step}-${seed}`,
+    title: `${stepInfo.label}: Semínimas`,
+    subtitle: stepInfo.focus,
+    pedagogicalTip:
+      'Mantenha o pulso constante contando 1-2-3-4 em cada compasso e articule cada semínima com um golpe leve de língua sem interromper o apoio de ar.',
+    module: 'rhythm',
+    level: 'elementary',
+    instrument,
+    keySignature: config.keySignature,
+    timeSignature: '4/4',
+    recommendedBpm: 76,
+    measures,
+    totalBeats: measures.length * 4,
+    tonicConcertMidi: pool[3].writtenMidi + t,
+    lessonProblems: [
+      { label: 'Figura Nova', value: 'Semínima (1 tempo)' },
+      { label: 'Foco Técnico', value: 'Articulação em 4 tempos por compasso e saltos' },
+      { label: 'Compasso', value: '4/4 (Semibreves, Mínimas e Semínimas)' },
     ],
   };
 }
