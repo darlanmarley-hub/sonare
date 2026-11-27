@@ -8,7 +8,6 @@ import {
   Flame,
   Folder,
   FolderOpen,
-  Gauge,
   Home,
   Play,
   Printer,
@@ -541,7 +540,9 @@ export function App() {
               </button>
 
               <div className="flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-xl px-2.5 py-1.5">
-                <Gauge className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 pl-0.5 select-none">
+                  BPM
+                </span>
                 <button
                   onPointerDown={(e) => {
                     e.preventDefault();
@@ -556,8 +557,8 @@ export function App() {
                 >
                   -
                 </button>
-                <span className="font-mono text-sm font-bold w-16 text-center text-white select-none">
-                  {bpm} <span className="text-[10px] font-normal text-slate-400">BPM</span>
+                <span className="font-mono text-sm font-bold w-10 text-center text-white select-none">
+                  {bpm}
                 </span>
                 <button
                   onPointerDown={(e) => {
