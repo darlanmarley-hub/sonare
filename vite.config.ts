@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: '/sonare/',
+  base: process.env.GITHUB_ACTIONS ? '/sonare/' : '/',
   plugins: [react(), tailwindcss()],
   server: {
     host: true,
