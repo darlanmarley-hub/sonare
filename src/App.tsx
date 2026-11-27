@@ -21,42 +21,17 @@ import {
 import { soundEngine } from './audio/soundEngine';
 import { FullLessonSheet } from './components/FullLessonSheet';
 import { SheetMusic } from './components/SheetMusic';
-import { generateExercise } from './music/generator';
 import { INSTRUMENT_LIST, INSTRUMENTS } from './music/instruments';
 import {
   generateLessonExercise,
   LESSONS,
   type LessonId,
 } from './music/lessons';
-import { KEY_LIST } from './music/scales';
-import type {
-  DifficultyLevel,
-  InstrumentId,
-  KeySignatureId,
-  RubankModule,
-  TimeSignatureId,
-} from './music/types';
-
-const MODULES: { id: RubankModule; label: string; desc: string }[] = [
-  { id: 'long_tones', label: 'Notas Longas', desc: 'Sonoridade e afinação' },
-  { id: 'scales', label: 'Escalas & Arpejos', desc: 'Mecanismo e fluência' },
-  { id: 'rhythm', label: 'Rítmica & Articulação', desc: 'Staccato, tenuto e ligaduras' },
-  { id: 'intervals', label: 'Intervalos', desc: 'Saltos e flexibilidade' },
-  { id: 'sight_reading', label: 'Leitura à 1ª Vista', desc: 'Estudo melódico inédito' },
-];
-
-const LEVELS: { id: DifficultyLevel; label: string }[] = [
-  { id: 'elementary', label: 'Iniciante' },
-  { id: 'intermediate', label: 'Intermediário' },
-  { id: 'advanced', label: 'Avançado' },
-];
-
-const TIME_SIGNATURES: TimeSignatureId[] = ['4/4', '3/4', '2/4', '6/8'];
+import type { InstrumentId } from './music/types';
 
 export function App() {
   const [view, setView] = useState<'folders' | 'sheet'>('folders');
   const [expandedFolder, setExpandedFolder] = useState<string | null>(null);
-  const [studyMode, setStudyMode] = useState<'lessons' | 'free'>('lessons');
   const [lessonId, setLessonId] = useState<LessonId>('lesson1');
   const [lessonStep, setLessonStep] = useState<number>(1);
   const [fullPageView, setFullPageView] = useState<boolean>(false);
@@ -65,16 +40,6 @@ export function App() {
     const saved = localStorage.getItem('soprolab_instrument');
     return saved && saved in INSTRUMENTS ? (saved as InstrumentId) : 'clarinet';
   });
-  const [module, setModule] = useState<RubankModule>('long_tones');
-  const [level, setLevel] = useState<DifficultyLevel>(() => {
-    const saved = localStorage.getItem('soprolab_level');
-    return saved === 'elementary' || saved === 'intermediate' || saved === 'advanced'
-      ? saved
-      : 'elementary';
-  });
-  const [keySignature, setKeySignature] = useState<KeySignatureId>('C');
-  const [timeSignature, setTimeSignature] = useState<TimeSignatureId>('4/4');
-  const [measureCount, setMeasureCount] = useState<4 | 8>(8);
   const [seed, setSeed] = useState<number>(() => Date.now());
 
   const [bpm, setBpm] = useState<number>(72);
@@ -144,39 +109,13 @@ export function App() {
   );
 
   const exercise = useMemo(
-    () =>
-      studyMode === 'lessons'
-        ? generateLessonExercise(lessonId, instrumentId, lessonStep, seed)
-        : generateExercise({
-            instrumentId,
-            module,
-            level,
-            keySignature,
-            timeSignature,
-            measureCount,
-            seed,
-          }),
-    [
-      studyMode,
-      lessonId,
-      lessonStep,
-      instrumentId,
-      module,
-      level,
-      keySignature,
-      timeSignature,
-      measureCount,
-      seed,
-    ]
+    () => generateLessonExercise(lessonId, instrumentId, lessonStep, seed),
+    [lessonId, lessonStep, instrumentId, seed]
   );
 
   useEffect(() => {
     localStorage.setItem('soprolab_instrument', instrumentId);
   }, [instrumentId]);
-
-  useEffect(() => {
-    localStorage.setItem('soprolab_level', level);
-  }, [level]);
 
   const stopAudio = useCallback(() => {
     soundEngine.stopPlayback();
@@ -207,7 +146,6 @@ export function App() {
 
   const handleInstrumentChange = (id: InstrumentId) => {
     setInstrumentId(id);
-    setKeySignature(INSTRUMENTS[id].defaultKey);
   };
 
   const handleRegenerate = useCallback(() => {
@@ -224,7 +162,7 @@ export function App() {
     setActiveNote(null);
     setActiveFullNote(null);
 
-    if (studyMode === 'lessons' && fullPageView) {
+    if (fullPageView) {
       const bookExercises = currentLesson.steps
         .slice(0, -1)
         .map((st) => generateLessonExercise(lessonId, instrumentId, st.step, 1));
@@ -263,7 +201,6 @@ export function App() {
   }, [
     isPlaying,
     stopAudio,
-    studyMode,
     fullPageView,
     currentLesson,
     lessonId,
@@ -275,12 +212,9 @@ export function App() {
     countIn,
   ]);
 
-  const currentItemKey =
-    studyMode === 'lessons'
-      ? fullPageView
-        ? `full-${lessonId}`
-        : `${lessonId}-step${lessonStep}`
-      : exercise.id;
+  const currentItemKey = fullPageView
+    ? `full-${lessonId}`
+    : `${lessonId}-step${lessonStep}`;
   const markedDone = doneKeys.includes(currentItemKey);
 
   const handleMarkDone = () => {
@@ -316,7 +250,6 @@ export function App() {
 
   const openExerciseSheet = (targetLessonId: LessonId, step: number, fullPage = false) => {
     stopAudio();
-    setStudyMode('lessons');
     setLessonId(targetLessonId);
     setLessonStep(step);
     setFullPageView(fullPage);
@@ -488,161 +421,6 @@ export function App() {
               </div>
             );
           })}
-
-          {/* Pasta: Gerador Automático */}
-          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden">
-            <button
-              onClick={() =>
-                setExpandedFolder(expandedFolder === 'free' ? null : 'free')
-              }
-              className="w-full text-left px-5 py-4 flex items-center justify-between gap-4 hover:bg-slate-900 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg sm:text-xl font-bold text-white">
-                    Gerador Automático
-                  </h2>
-                  <p className="text-sm text-slate-400 mt-0.5">
-                    Notas longas, escalas, rítmica, intervalos e leitura à 1ª vista
-                  </p>
-                </div>
-              </div>
-              <ChevronRight
-                className={`w-5 h-5 text-slate-400 transition-transform shrink-0 ${
-                  expandedFolder === 'free' ? 'rotate-90 text-emerald-400' : ''
-                }`}
-              />
-            </button>
-
-            {expandedFolder === 'free' && (
-              <div className="border-t border-slate-800/80 bg-slate-950/40 p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                    Módulo
-                  </label>
-                  <div className="space-y-1.5">
-                    {MODULES.map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => setModule(m.id)}
-                        className={`w-full text-left px-3 py-2 rounded-xl border transition-all cursor-pointer ${
-                          module === m.id
-                            ? 'bg-indigo-600/20 border-indigo-500/60 text-white'
-                            : 'bg-slate-900/50 border-slate-800 hover:bg-slate-800 text-slate-300'
-                        }`}
-                      >
-                        <div className="text-xs font-semibold">{m.label}</div>
-                        <div className="text-[11px] text-slate-400">{m.desc}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1">
-                      Nível
-                    </label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {LEVELS.map((lv) => (
-                        <button
-                          key={lv.id}
-                          onClick={() => setLevel(lv.id)}
-                          className={`py-1.5 px-2 rounded-lg text-xs font-semibold border cursor-pointer ${
-                            level === lv.id
-                              ? 'bg-indigo-600 border-indigo-500 text-white'
-                              : 'bg-slate-800/80 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          {lv.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1">
-                      Tonalidade
-                    </label>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {KEY_LIST.map((k) => (
-                        <button
-                          key={k.id}
-                          onClick={() => setKeySignature(k.id)}
-                          className={`py-1.5 rounded-lg text-xs font-mono font-semibold border cursor-pointer ${
-                            keySignature === k.id
-                              ? 'bg-indigo-600 border-indigo-500 text-white'
-                              : 'bg-slate-800/80 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          {k.id}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1">
-                        Compasso
-                      </label>
-                      <div className="grid grid-cols-2 gap-1">
-                        {TIME_SIGNATURES.map((ts) => (
-                          <button
-                            key={ts}
-                            onClick={() => setTimeSignature(ts)}
-                            className={`py-1.5 rounded-lg text-xs font-mono font-semibold border cursor-pointer ${
-                              timeSignature === ts
-                                ? 'bg-indigo-600 border-indigo-500 text-white'
-                                : 'bg-slate-800/80 border-slate-700 text-slate-300'
-                            }`}
-                          >
-                            {ts}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1">
-                        Extensão
-                      </label>
-                      <div className="grid grid-cols-2 gap-1">
-                        {([4, 8] as const).map((cnt) => (
-                          <button
-                            key={cnt}
-                            onClick={() => setMeasureCount(cnt)}
-                            className={`py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                              measureCount === cnt
-                                ? 'bg-indigo-600 border-indigo-500 text-white'
-                                : 'bg-slate-800/80 border-slate-700 text-slate-300'
-                            }`}
-                          >
-                            {cnt} comp.
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={() => {
-                      setStudyMode('free');
-                      handleRegenerate();
-                      setFullPageView(false);
-                      setView('sheet');
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition-colors cursor-pointer"
-                  >
-                    Gerar e Abrir Partitura
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </main>
       )}
 
@@ -714,11 +492,11 @@ export function App() {
                     <span>{exercise.instrument.transpositionLabel}</span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">
-                    {fullPageView && studyMode === 'lessons'
+                    {fullPageView
                       ? currentLesson.title
                       : exercise.title}
                   </h2>
-                  {!(fullPageView && studyMode === 'lessons') && (
+                  {!fullPageView && (
                     <p className="text-sm text-slate-600 mt-0.5">
                       {exercise.subtitle}
                     </p>
@@ -726,7 +504,7 @@ export function App() {
                 </div>
               </div>
 
-              {studyMode === 'lessons' && fullPageView ? (
+              {fullPageView ? (
                 <FullLessonSheet
                   lessonId={lessonId}
                   instrumentId={instrumentId}
