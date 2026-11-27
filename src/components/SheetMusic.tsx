@@ -80,7 +80,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
       const firstExtra = countInRow > 1 ? Math.min(64, Math.round(availableWidth * 0.09)) : 0;
       const baseWidth = (usableWidth - firstExtra) / countInRow;
       const totalWidth = availableWidth;
-      const totalHeight = 122;
+      const totalHeight = showNoteNames ? 136 : 122;
 
       const renderer = new Renderer(container, Renderer.Backends.SVG);
       renderer.resize(totalWidth, totalHeight);
@@ -170,7 +170,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
 
           if (showNoteNames && n.label && !n.isRest) {
             const labelAnn = new Annotation(n.label)
-              .setFont('Inter', 10, '500')
+              .setFont('Inter', 10, '600')
               .setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
             staveNote.addModifier(labelAnn);
           }
@@ -295,7 +295,13 @@ export const SheetMusic: React.FC<SheetMusicProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const measuresPerRow = isMobile ? 2 : 4;
+  const measuresPerRow = showNoteNames
+    ? isMobile
+      ? 1
+      : 2
+    : isMobile
+    ? 2
+    : 4;
   const rows = Math.ceil(exercise.measures.length / measuresPerRow);
 
   return (

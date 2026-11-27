@@ -41,7 +41,11 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
 
       const availableWidth = container.clientWidth > 0 ? container.clientWidth : 600;
       const isMobileWidth = availableWidth < 520;
-      const measuresPerRow = isMobileWidth
+      const measuresPerRow = showNoteNames
+        ? isMobileWidth
+          ? 2
+          : 4
+        : isMobileWidth
         ? Math.min(4, exercise.measures.length)
         : exercise.measures.length <= 10
         ? exercise.measures.length
@@ -52,7 +56,13 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
       const rightPadding = isMobileWidth ? 4 : 8;
       const usableWidth = totalWidth - leftMargin - rightPadding;
       const firstExtra = Math.min(48, Math.round(totalWidth * (isMobileWidth ? 0.14 : 0.08)));
-      const rowHeight = isMobileWidth ? 88 : 84;
+      const rowHeight = showNoteNames
+        ? isMobileWidth
+          ? 106
+          : 102
+        : isMobileWidth
+        ? 88
+        : 84;
       const totalHeight = rows * rowHeight + 16;
 
       const renderer = new Renderer(container, Renderer.Backends.SVG);

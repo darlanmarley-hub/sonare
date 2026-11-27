@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Eye,
   FileMusic,
@@ -332,6 +333,43 @@ export function App() {
       handleRegenerate();
     }
     setView('sheet');
+  };
+
+  const currentLessonIndex = LESSONS.findIndex((l) => l.id === lessonId);
+  const canGoPrev = fullPageView
+    ? currentLessonIndex > 0
+    : lessonStep > 1 || currentLessonIndex > 0;
+  const canGoNext = fullPageView
+    ? currentLessonIndex < LESSONS.length - 1
+    : lessonStep < currentLesson.steps.length || currentLessonIndex < LESSONS.length - 1;
+
+  const handlePrevExercise = () => {
+    if (fullPageView) {
+      if (currentLessonIndex > 0) {
+        openExerciseSheet(LESSONS[currentLessonIndex - 1].id, 1, true);
+      }
+      return;
+    }
+    if (lessonStep > 1) {
+      openExerciseSheet(lessonId, lessonStep - 1, false);
+    } else if (currentLessonIndex > 0) {
+      const prevLesson = LESSONS[currentLessonIndex - 1];
+      openExerciseSheet(prevLesson.id, prevLesson.steps[prevLesson.steps.length - 1].step, false);
+    }
+  };
+
+  const handleNextExercise = () => {
+    if (fullPageView) {
+      if (currentLessonIndex < LESSONS.length - 1) {
+        openExerciseSheet(LESSONS[currentLessonIndex + 1].id, 1, true);
+      }
+      return;
+    }
+    if (lessonStep < currentLesson.steps.length) {
+      openExerciseSheet(lessonId, lessonStep + 1, false);
+    } else if (currentLessonIndex < LESSONS.length - 1) {
+      openExerciseSheet(LESSONS[currentLessonIndex + 1].id, 1, false);
+    }
   };
 
   return (
@@ -693,7 +731,7 @@ export function App() {
                 );
               })()}
 
-              <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center justify-between gap-1.5 sm:gap-2.5">
               <button
                 onClick={() => {
                   stopAudio();
@@ -701,13 +739,34 @@ export function App() {
                 }}
                 title="Início"
                 aria-label="Voltar para o início"
-                className="w-11 h-11 shrink-0 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+                className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
               >
                 <Home className="w-5 h-5" />
               </button>
 
-              <div className="flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-xl px-2.5 py-1.5">
-                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 pl-0.5 select-none">
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  onClick={handlePrevExercise}
+                  disabled={!canGoPrev}
+                  title="Exercício anterior"
+                  aria-label="Exercício anterior"
+                  className="w-9 h-10 sm:w-10 sm:h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 disabled:opacity-35 disabled:pointer-events-none border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  onClick={handleNextExercise}
+                  disabled={!canGoNext}
+                  title="Próximo exercício"
+                  aria-label="Próximo exercício"
+                  className="w-9 h-10 sm:w-10 sm:h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 disabled:opacity-35 disabled:pointer-events-none border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1 bg-slate-800/90 border border-slate-700 rounded-xl px-2 py-1.5 shrink-0">
+                <span className="text-[10px] sm:text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 select-none">
                   BPM
                 </span>
                 <button
@@ -720,11 +779,11 @@ export function App() {
                   onPointerCancel={stopBpmHold}
                   onContextMenu={(e) => e.preventDefault()}
                   aria-label="Diminuir BPM"
-                  className="w-8 h-8 rounded-lg bg-slate-700/80 hover:bg-slate-700 active:bg-slate-600 text-white text-sm font-bold cursor-pointer select-none touch-none"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-700/80 hover:bg-slate-700 active:bg-slate-600 text-white text-sm font-bold cursor-pointer select-none touch-none"
                 >
                   -
                 </button>
-                <span className="font-mono text-sm font-bold w-10 text-center text-white select-none">
+                <span className="font-mono text-sm font-bold w-8 sm:w-10 text-center text-white select-none">
                   {bpm}
                 </span>
                 <button
@@ -737,7 +796,7 @@ export function App() {
                   onPointerCancel={stopBpmHold}
                   onContextMenu={(e) => e.preventDefault()}
                   aria-label="Aumentar BPM"
-                  className="w-8 h-8 rounded-lg bg-slate-700/80 hover:bg-slate-700 active:bg-slate-600 text-white text-sm font-bold cursor-pointer select-none touch-none"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-700/80 hover:bg-slate-700 active:bg-slate-600 text-white text-sm font-bold cursor-pointer select-none touch-none"
                 >
                   +
                 </button>
@@ -745,7 +804,7 @@ export function App() {
 
               <button
                 onClick={handleTogglePlay}
-                className={`flex-1 sm:flex-none sm:min-w-[160px] flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl font-semibold text-sm transition-all cursor-pointer shadow-md ${
+                className={`flex-1 sm:flex-none sm:min-w-[150px] flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-3 sm:px-5 rounded-xl font-semibold text-sm transition-all cursor-pointer shadow-md ${
                   isPlaying
                     ? 'bg-rose-600 hover:bg-rose-500 active:bg-rose-500 text-white'
                     : 'bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-500 text-white'
