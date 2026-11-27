@@ -473,14 +473,10 @@ export function App() {
 
           {/* Full Sheet Paper */}
           <div
-            onClick={() => {
-              if (isPlaying) {
-                stopAudio();
-              }
-            }}
-            title={isPlaying ? 'Toque na partitura para parar' : undefined}
-            className={`print-sheet max-w-[820px] mx-auto w-full bg-[#fcfbf7] text-slate-900 rounded-none sm:rounded-2xl border-y sm:border border-slate-200/90 shadow-2xl px-1.5 py-4 sm:p-10 flex flex-col justify-between min-h-[85vh] sm:min-h-[960px] transition-shadow ${
-              isPlaying ? 'cursor-pointer ring-2 ring-indigo-500/30' : ''
+            onClick={handleTogglePlay}
+            title={isPlaying ? 'Toque na partitura para parar' : 'Toque na partitura para tocar'}
+            className={`print-sheet max-w-[820px] mx-auto w-full bg-[#fcfbf7] text-slate-900 rounded-none sm:rounded-2xl border-y sm:border border-slate-200/90 shadow-2xl px-1.5 py-4 sm:p-10 flex flex-col justify-between min-h-[85vh] sm:min-h-[960px] transition-shadow cursor-pointer ${
+              isPlaying ? 'ring-2 ring-indigo-500/30' : ''
             }`}
           >
             <div>
