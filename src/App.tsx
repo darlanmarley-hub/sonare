@@ -613,53 +613,16 @@ export function App() {
             </div>
 
             {measurePickerOpen && (
-              <div className="mt-2 p-3 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-slate-700/80 shadow-2xl space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-300">
-                    Escolha o compasso para tocar a partir dele:
-                  </span>
-                  <button
-                    onClick={() => setMeasurePickerOpen(false)}
-                    className="text-xs text-slate-400 hover:text-white px-2 py-0.5 rounded-lg cursor-pointer"
-                  >
-                    Fechar
-                  </button>
-                </div>
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                  {measureGroups.map((grp) => (
-                    <div key={grp.title}>
-                      {fullPageView && (
-                        <div className="text-[11px] font-semibold text-indigo-400 mb-1">
-                          {grp.title}
-                        </div>
-                      )}
-                      <div className="flex flex-wrap gap-1.5">
-                        {grp.items.map((item) => {
-                          const isActive =
-                            currentBeat >= item.startBeat &&
-                            currentBeat < item.endBeat;
-                          return (
-                            <button
-                              key={item.id}
-                              onClick={() => {
-                                setMeasurePickerOpen(false);
-                                highlightNoteAtBeat(item.startBeat);
-                                startPlaybackAt(item.startBeat);
-                              }}
-                              className={`min-w-[40px] px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold border transition-colors cursor-pointer ${
-                                isActive
-                                  ? 'bg-indigo-600 border-indigo-400 text-white'
-                                  : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-200'
-                              }`}
-                            >
-                              {item.number}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <div className="mt-2 px-3.5 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/50 text-indigo-100 flex items-center justify-between gap-3">
+                <span className="text-xs sm:text-sm font-medium">
+                  Toque diretamente em qualquer compasso da partitura para começar dele
+                </span>
+                <button
+                  onClick={() => setMeasurePickerOpen(false)}
+                  className="text-xs font-semibold text-indigo-200 hover:text-white px-2.5 py-1 rounded-lg bg-indigo-500/25 cursor-pointer shrink-0"
+                >
+                  Cancelar
+                </button>
               </div>
             )}
           </div>
@@ -701,6 +664,14 @@ export function App() {
                   activeFullNote={activeFullNote}
                   showNoteNames={showNoteNames}
                   autoScroll={autoScroll}
+                  selectMode={measurePickerOpen}
+                  onMeasureSelect={(exIdx, mIdx) => {
+                    const target = measureGroups[exIdx]?.items[mIdx];
+                    if (!target) return;
+                    setMeasurePickerOpen(false);
+                    highlightNoteAtBeat(target.startBeat);
+                    startPlaybackAt(target.startBeat);
+                  }}
                 />
               ) : (
                 <SheetMusic
@@ -708,6 +679,14 @@ export function App() {
                   activeNote={activeNote}
                   showNoteNames={showNoteNames}
                   autoScroll={autoScroll}
+                  selectMode={measurePickerOpen}
+                  onMeasureSelect={(mIdx) => {
+                    const target = measureGroups[0]?.items[mIdx];
+                    if (!target) return;
+                    setMeasurePickerOpen(false);
+                    highlightNoteAtBeat(target.startBeat);
+                    startPlaybackAt(target.startBeat);
+                  }}
                 />
               )}
             </div>

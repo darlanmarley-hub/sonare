@@ -19,6 +19,8 @@ interface SheetMusicProps {
   activeNote: { measureIdx: number; noteIdx: number } | null;
   showNoteNames: boolean;
   autoScroll?: boolean;
+  selectMode?: boolean;
+  onMeasureSelect?: (measureIdx: number) => void;
 }
 
 function mapDuration(dur: string, isRest?: boolean): string {
@@ -33,6 +35,8 @@ interface SystemRowProps {
   showNoteNames: boolean;
   isActiveRow: boolean;
   autoScroll: boolean;
+  selectMode?: boolean;
+  onMeasureSelect?: (measureIdx: number) => void;
 }
 
 const SystemRow: React.FC<SystemRowProps> = ({
@@ -43,6 +47,8 @@ const SystemRow: React.FC<SystemRowProps> = ({
   showNoteNames,
   isActiveRow,
   autoScroll,
+  selectMode,
+  onMeasureSelect,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const rowWrapperRef = useRef<HTMLDivElement>(null);
@@ -235,6 +241,25 @@ const SystemRow: React.FC<SystemRowProps> = ({
           }
         }
 
+        if (selectMode && onMeasureSelect && svg) {
+          const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          hit.setAttribute('x', String(x));
+          hit.setAttribute('y', String(y - 6));
+          hit.setAttribute('width', String(width));
+          hit.setAttribute('height', '96');
+          hit.setAttribute('rx', '6');
+          hit.setAttribute('fill', 'rgba(99, 102, 241, 0.08)');
+          hit.setAttribute('stroke', 'rgba(99, 102, 241, 0.5)');
+          hit.setAttribute('stroke-width', '1.5');
+          hit.setAttribute('stroke-dasharray', '4 3');
+          hit.style.cursor = 'pointer';
+          hit.addEventListener('click', (e) => {
+            e.stopPropagation();
+            onMeasureSelect(mIdx);
+          });
+          svg.appendChild(hit);
+        }
+
         x += width;
       }
     };
@@ -243,7 +268,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
     const observer = new ResizeObserver(() => renderRow());
     observer.observe(container);
     return () => observer.disconnect();
-  }, [exercise, rowIndex, measuresPerRow, activeNote, showNoteNames]);
+  }, [exercise, rowIndex, measuresPerRow, activeNote, showNoteNames, selectMode, onMeasureSelect]);
 
   return (
     <div ref={rowWrapperRef}>
@@ -257,6 +282,8 @@ export const SheetMusic: React.FC<SheetMusicProps> = ({
   activeNote,
   showNoteNames,
   autoScroll = true,
+  selectMode = false,
+  onMeasureSelect,
 }) => {
   const [isMobile, setIsMobile] = React.useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
@@ -291,6 +318,8 @@ export const SheetMusic: React.FC<SheetMusicProps> = ({
             showNoteNames={showNoteNames}
             isActiveRow={isActiveRow}
             autoScroll={autoScroll}
+            selectMode={selectMode}
+            onMeasureSelect={onMeasureSelect}
           />
         );
       })}

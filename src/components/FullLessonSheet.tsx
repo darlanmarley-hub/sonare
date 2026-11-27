@@ -19,12 +19,16 @@ interface SingleLineSheetProps {
   exercise: Exercise;
   activeNote: { measureIdx: number; noteIdx: number } | null;
   showNoteNames: boolean;
+  selectMode?: boolean;
+  onMeasureSelect?: (measureIdx: number) => void;
 }
 
 const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
   exercise,
   activeNote,
   showNoteNames,
+  selectMode,
+  onMeasureSelect,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -216,6 +220,25 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
             }
           }
 
+          if (selectMode && onMeasureSelect && svg) {
+            const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            hit.setAttribute('x', String(x));
+            hit.setAttribute('y', String(y - 4));
+            hit.setAttribute('width', String(width));
+            hit.setAttribute('height', String(rowHeight - 8));
+            hit.setAttribute('rx', '6');
+            hit.setAttribute('fill', 'rgba(99, 102, 241, 0.08)');
+            hit.setAttribute('stroke', 'rgba(99, 102, 241, 0.5)');
+            hit.setAttribute('stroke-width', '1.5');
+            hit.setAttribute('stroke-dasharray', '4 3');
+            hit.style.cursor = 'pointer';
+            hit.addEventListener('click', (e) => {
+              e.stopPropagation();
+              onMeasureSelect(mIdx);
+            });
+            svg.appendChild(hit);
+          }
+
           x += width;
         }
       }
@@ -225,7 +248,7 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
     const observer = new ResizeObserver(() => renderSheet());
     observer.observe(container);
     return () => observer.disconnect();
-  }, [exercise, activeNote, showNoteNames]);
+  }, [exercise, activeNote, showNoteNames, selectMode, onMeasureSelect]);
 
   return <div ref={containerRef} className="w-full select-none" />;
 };
@@ -241,6 +264,8 @@ interface FullLessonSheetProps {
   } | null;
   showNoteNames: boolean;
   autoScroll: boolean;
+  selectMode?: boolean;
+  onMeasureSelect?: (exerciseIdx: number, measureIdx: number) => void;
 }
 
 export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
@@ -250,6 +275,8 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
   activeFullNote,
   showNoteNames,
   autoScroll,
+  selectMode = false,
+  onMeasureSelect,
 }) => {
   const lessonMeta = LESSONS.find((l) => l.id === lessonId) ?? LESSONS[0];
   const activeRowRef = useRef<HTMLDivElement>(null);
@@ -308,6 +335,12 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
                     : null
                 }
                 showNoteNames={showNoteNames}
+                selectMode={selectMode}
+                onMeasureSelect={
+                  onMeasureSelect
+                    ? (mIdx) => onMeasureSelect(exIdx, mIdx)
+                    : undefined
+                }
               />
             </div>
           </div>
