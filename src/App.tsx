@@ -50,6 +50,9 @@ export function App() {
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [droneOn] = useState<boolean>(false);
+  const [currentBeat, setCurrentBeat] = useState<number>(0);
+  const isSeekingRef = useRef<boolean>(false);
+  const wasPlayingBeforeSeekRef = useRef<boolean>(false);
   const [activeNote, setActiveNote] = useState<{
     measureIdx: number;
     noteIdx: number;
@@ -112,6 +115,24 @@ export function App() {
     [lessonId, lessonStep, instrumentId, seed]
   );
 
+  const bookExercises = useMemo(
+    () =>
+      fullPageView
+        ? currentLesson.steps
+            .slice(0, -1)
+            .map((st) => generateLessonExercise(lessonId, instrumentId, st.step, 1))
+        : [],
+    [fullPageView, currentLesson, lessonId, instrumentId]
+  );
+
+  const totalPlaybackBeats = useMemo(
+    () =>
+      fullPageView
+        ? bookExercises.reduce((sum, ex) => sum + ex.totalBeats, 0)
+        : exercise.totalBeats,
+    [fullPageView, bookExercises, exercise.totalBeats]
+  );
+
   useEffect(() => {
     localStorage.setItem('soprolab_instrument', instrumentId);
     void soundEngine.preloadInstrument(instrumentId);
@@ -130,11 +151,12 @@ export function App() {
       return;
     }
     stopAudio();
+    setCurrentBeat(0);
     setBpm(exercise.recommendedBpm);
     if (droneOn) {
       soundEngine.startDrone(exercise.tonicConcertMidi);
     }
-  }, [exercise.id, stopAudio]);
+  }, [exercise.id, fullPageView, stopAudio]);
 
   useEffect(() => {
     return () => {
@@ -152,65 +174,117 @@ export function App() {
     setSeed(Date.now() + Math.floor(Math.random() * 10000));
   }, []);
 
+  const highlightNoteAtBeat = useCallback(
+    (beat: number) => {
+      let cursor = 0;
+      if (fullPageView) {
+        for (let exIdx = 0; exIdx < bookExercises.length; exIdx++) {
+          const ex = bookExercises[exIdx];
+          for (let mIdx = 0; mIdx < ex.measures.length; mIdx++) {
+            const notes = ex.measures[mIdx].notes;
+            for (let nIdx = 0; nIdx < notes.length; nIdx++) {
+              const nextCursor = cursor + notes[nIdx].beats;
+              if (beat < nextCursor || (exIdx === bookExercises.length - 1 && mIdx === ex.measures.length - 1 && nIdx === notes.length - 1)) {
+                setActiveFullNote({ exerciseIdx: exIdx, measureIdx: mIdx, noteIdx: nIdx });
+                return;
+              }
+              cursor = nextCursor;
+            }
+          }
+        }
+        return;
+      }
+
+      for (let mIdx = 0; mIdx < exercise.measures.length; mIdx++) {
+        const notes = exercise.measures[mIdx].notes;
+        for (let nIdx = 0; nIdx < notes.length; nIdx++) {
+          const nextCursor = cursor + notes[nIdx].beats;
+          if (beat < nextCursor || (mIdx === exercise.measures.length - 1 && nIdx === notes.length - 1)) {
+            setActiveNote({ measureIdx: mIdx, noteIdx: nIdx });
+            return;
+          }
+          cursor = nextCursor;
+        }
+      }
+    },
+    [fullPageView, bookExercises, exercise]
+  );
+
+  const startPlaybackAt = useCallback(
+    (startBeat: number) => {
+      const clampedBeat = Math.max(
+        0,
+        startBeat >= totalPlaybackBeats - 0.05 ? 0 : startBeat
+      );
+      setCurrentBeat(clampedBeat);
+      setIsPlaying(true);
+      setActiveNote(null);
+      setActiveFullNote(null);
+
+      if (fullPageView) {
+        soundEngine.startSequencePlayback(
+          bookExercises,
+          bpm,
+          { metronomeEnabled, playAudioNotes, countIn, startAtBeat: clampedBeat },
+          {
+            onNoteActive: (exerciseIdx, measureIdx, noteIdx) => {
+              setActiveFullNote({ exerciseIdx, measureIdx, noteIdx });
+            },
+            onProgress: (b) => {
+              if (!isSeekingRef.current) {
+                setCurrentBeat(b);
+              }
+            },
+            onFinish: () => {
+              setIsPlaying(false);
+              setActiveFullNote(null);
+              setCurrentBeat(0);
+            },
+          }
+        );
+        return;
+      }
+
+      soundEngine.startPlayback(
+        exercise,
+        bpm,
+        { metronomeEnabled, playAudioNotes, countIn, startAtBeat: clampedBeat },
+        {
+          onNoteActive: (measureIdx, noteIdx) => {
+            setActiveNote({ measureIdx, noteIdx });
+          },
+          onProgress: (b) => {
+            if (!isSeekingRef.current) {
+              setCurrentBeat(b);
+            }
+          },
+          onFinish: () => {
+            setIsPlaying(false);
+            setActiveNote(null);
+            setCurrentBeat(0);
+          },
+        }
+      );
+    },
+    [
+      totalPlaybackBeats,
+      fullPageView,
+      bookExercises,
+      exercise,
+      bpm,
+      metronomeEnabled,
+      playAudioNotes,
+      countIn,
+    ]
+  );
+
   const handleTogglePlay = useCallback(() => {
     if (isPlaying) {
       stopAudio();
       return;
     }
-
-    setIsPlaying(true);
-    setActiveNote(null);
-    setActiveFullNote(null);
-
-    if (fullPageView) {
-      const bookExercises = currentLesson.steps
-        .slice(0, -1)
-        .map((st) => generateLessonExercise(lessonId, instrumentId, st.step, 1));
-
-      soundEngine.startSequencePlayback(
-        bookExercises,
-        bpm,
-        { metronomeEnabled, playAudioNotes, countIn },
-        {
-          onNoteActive: (exerciseIdx, measureIdx, noteIdx) => {
-            setActiveFullNote({ exerciseIdx, measureIdx, noteIdx });
-          },
-          onFinish: () => {
-            setIsPlaying(false);
-            setActiveFullNote(null);
-          },
-        }
-      );
-      return;
-    }
-
-    soundEngine.startPlayback(
-      exercise,
-      bpm,
-      { metronomeEnabled, playAudioNotes, countIn },
-      {
-        onNoteActive: (measureIdx, noteIdx) => {
-          setActiveNote({ measureIdx, noteIdx });
-        },
-        onFinish: () => {
-          setIsPlaying(false);
-          setActiveNote(null);
-        },
-      }
-    );
-  }, [
-    isPlaying,
-    stopAudio,
-    fullPageView,
-    currentLesson,
-    lessonId,
-    instrumentId,
-    exercise,
-    bpm,
-    metronomeEnabled,
-    playAudioNotes,
-    countIn,
-  ]);
+    startPlaybackAt(currentBeat);
+  }, [isPlaying, stopAudio, startPlaybackAt, currentBeat]);
 
   const currentItemKey = fullPageView
     ? `full-${lessonId}`
@@ -548,9 +622,66 @@ export function App() {
             </div>
           </div>
 
-          {/* Fixed Bottom Menu (Home + BPM + Tocar) for Mobile & Desktop */}
-          <div className="no-print fixed bottom-0 inset-x-0 z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 sm:px-6 py-2.5 shadow-2xl">
-            <div className="max-w-3xl mx-auto flex items-center justify-between gap-2.5">
+          {/* Fixed Bottom Menu (Barra Andante + Home + BPM + Tocar) for Mobile & Desktop */}
+          <div className="no-print fixed bottom-0 inset-x-0 z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 sm:px-6 pt-2 pb-2.5 shadow-2xl">
+            <div className="max-w-3xl mx-auto space-y-2">
+              {/* Barra andante interativa */}
+              {(() => {
+                const pct =
+                  totalPlaybackBeats > 0
+                    ? Math.min(100, Math.max(0, (currentBeat / totalPlaybackBeats) * 100))
+                    : 0;
+                const commitSeek = (targetBeat: number) => {
+                  isSeekingRef.current = false;
+                  if (wasPlayingBeforeSeekRef.current) {
+                    wasPlayingBeforeSeekRef.current = false;
+                    startPlaybackAt(targetBeat);
+                  }
+                };
+                return (
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-mono text-[11px] text-slate-400 w-10 text-right shrink-0 select-none">
+                      {Math.floor(currentBeat)}t
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(1, totalPlaybackBeats)}
+                      step={0.1}
+                      value={Math.min(currentBeat, totalPlaybackBeats)}
+                      aria-label="Posição na partitura"
+                      onPointerDown={() => {
+                        isSeekingRef.current = true;
+                        wasPlayingBeforeSeekRef.current = isPlaying;
+                        if (isPlaying) {
+                          soundEngine.stopPlayback();
+                          setIsPlaying(false);
+                        }
+                      }}
+                      onChange={(e) => {
+                        const nextBeat = Number(e.target.value);
+                        setCurrentBeat(nextBeat);
+                        highlightNoteAtBeat(nextBeat);
+                      }}
+                      onPointerUp={(e) => {
+                        commitSeek(Number((e.target as HTMLInputElement).value));
+                      }}
+                      onTouchEnd={(e) => {
+                        commitSeek(Number((e.target as HTMLInputElement).value));
+                      }}
+                      style={{
+                        background: `linear-gradient(to right, #6366f1 ${pct}%, #334155 ${pct}%)`,
+                      }}
+                      className="flex-1 h-2 rounded-full appearance-none cursor-pointer touch-none accent-indigo-400"
+                    />
+                    <span className="font-mono text-[11px] text-slate-400 w-10 shrink-0 select-none">
+                      {totalPlaybackBeats}t
+                    </span>
+                  </div>
+                );
+              })()}
+
+              <div className="flex items-center justify-between gap-2.5">
               <button
                 onClick={() => {
                   stopAudio();
@@ -620,6 +751,7 @@ export function App() {
                   </>
                 )}
               </button>
+              </div>
             </div>
           </div>
         </main>

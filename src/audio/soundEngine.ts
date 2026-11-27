@@ -34,12 +34,14 @@ function getMetronomeConfig(timeSig: TimeSignatureId): {
 export interface PlaybackCallbacks {
   onNoteActive?: (measureIdx: number, noteIdx: number) => void;
   onCountIn?: (beat: number, totalBeats: number) => void;
+  onProgress?: (currentBeat: number) => void;
   onFinish?: () => void;
 }
 
 export interface SequencePlaybackCallbacks {
   onNoteActive?: (exerciseIdx: number, measureIdx: number, noteIdx: number) => void;
   onCountIn?: (beat: number, totalBeats: number) => void;
+  onProgress?: (currentBeat: number) => void;
   onFinish?: () => void;
 }
 
@@ -48,6 +50,7 @@ class SoundEngine {
   private isPlaying = false;
   private timers: number[] = [];
   private activeNodes: AudioNode[] = [];
+  private rafId: number | null = null;
 
   // Real SoundFont instruments cache
   private soundfonts = new Map<InstrumentId, Soundfont>();
@@ -114,6 +117,10 @@ class SoundEngine {
 
   public stopPlayback() {
     this.isPlaying = false;
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
     for (const t of this.timers) {
       window.clearTimeout(t);
     }
@@ -223,6 +230,28 @@ class SoundEngine {
     this.activeNodes.push(osc1, osc2, subGain, filter, gain);
   }
 
+  private startProgressLoop(
+    ctx: AudioContext,
+    musicStartSec: number,
+    startAtBeat: number,
+    totalBeats: number,
+    secPerQuarter: number,
+    onProgress?: (currentBeat: number) => void
+  ) {
+    if (!onProgress) return;
+    const tick = () => {
+      if (!this.isPlaying) return;
+      const elapsedSec = ctx.currentTime - musicStartSec;
+      const currentBeat =
+        elapsedSec <= 0
+          ? startAtBeat
+          : Math.min(totalBeats, startAtBeat + elapsedSec / secPerQuarter);
+      onProgress(currentBeat);
+      this.rafId = window.requestAnimationFrame(tick);
+    };
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
   public startPlayback(
     exercise: Exercise,
     bpm: number,
@@ -230,6 +259,7 @@ class SoundEngine {
       metronomeEnabled: boolean;
       playAudioNotes: boolean;
       countIn: boolean;
+      startAtBeat?: number;
     },
     callbacks: PlaybackCallbacks
   ) {
@@ -238,13 +268,14 @@ class SoundEngine {
     this.isPlaying = true;
     void this.preloadInstrument(exercise.instrument.id);
 
+    const startAtBeat = Math.max(0, Math.min(options.startAtBeat ?? 0, exercise.totalBeats));
     const secPerQuarter = 60 / bpm;
     const metro = getMetronomeConfig(exercise.timeSignature);
     const startTime = ctx.currentTime + 0.08;
     let cursorSec = startTime;
 
-    // 1. Optional count-in
-    if (options.countIn) {
+    // 1. Optional count-in (only when starting from the beginning)
+    if (options.countIn && startAtBeat === 0) {
       const clickDurSec = metro.quarterBeatsPerClick * secPerQuarter;
       for (let c = 0; c < metro.clicksPerBar; c++) {
         const clickTime = cursorSec + c * clickDurSec;
@@ -260,51 +291,73 @@ class SoundEngine {
       cursorSec += metro.clicksPerBar * clickDurSec;
     }
 
-    // 2. Schedule metronome for all measures
+    const musicStartSec = cursorSec;
+    this.startProgressLoop(
+      ctx,
+      musicStartSec,
+      startAtBeat,
+      exercise.totalBeats,
+      secPerQuarter,
+      callbacks.onProgress
+    );
+
+    // 2. Schedule metronome for remaining beats
     if (options.metronomeEnabled) {
-      const clickDurSec = metro.quarterBeatsPerClick * secPerQuarter;
-      const totalBars = exercise.measures.length;
-      for (let m = 0; m < totalBars; m++) {
-        for (let c = 0; c < metro.clicksPerBar; c++) {
-          const clickTime =
-            cursorSec + (m * metro.clicksPerBar + c) * clickDurSec;
-          this.playClick(clickTime, c === 0);
-        }
+      const firstClickBeat =
+        Math.ceil(startAtBeat / metro.quarterBeatsPerClick) *
+        metro.quarterBeatsPerClick;
+      for (
+        let b = firstClickBeat;
+        b < exercise.totalBeats - 0.001;
+        b += metro.quarterBeatsPerClick
+      ) {
+        const clickTime = musicStartSec + (b - startAtBeat) * secPerQuarter;
+        const barBeats = metro.clicksPerBar * metro.quarterBeatsPerClick;
+        const isDownbeat = Math.abs(b % barBeats) < 0.001;
+        this.playClick(clickTime, isDownbeat);
       }
     }
 
-    // 3. Schedule notes
-    let noteOffsetSec = cursorSec;
+    // 3. Schedule notes from startAtBeat
+    let beatCursor = 0;
     exercise.measures.forEach((measure, mIdx) => {
       measure.notes.forEach((note, nIdx) => {
-        const durSec = note.beats * secPerQuarter;
-          if (!note.isRest && options.playAudioNotes) {
-            this.playWindNote(
-              noteOffsetSec,
-              durSec,
-              note.concertMidi,
-              exercise.instrument.id,
-              note.articulation
-            );
-          }
+        const noteStartBeat = beatCursor;
+        const noteEndBeat = beatCursor + note.beats;
+        beatCursor = noteEndBeat;
 
-        const delayMs = Math.max(0, (noteOffsetSec - ctx.currentTime) * 1000);
+        if (noteEndBeat <= startAtBeat + 0.001) return;
+
+        const effectiveStartBeat = Math.max(noteStartBeat, startAtBeat);
+        const noteWhen = musicStartSec + (effectiveStartBeat - startAtBeat) * secPerQuarter;
+        const durSec = (noteEndBeat - effectiveStartBeat) * secPerQuarter;
+
+        if (!note.isRest && options.playAudioNotes) {
+          this.playWindNote(
+            noteWhen,
+            durSec,
+            note.concertMidi,
+            exercise.instrument.id,
+            note.articulation
+          );
+        }
+
+        const delayMs = Math.max(0, (noteWhen - ctx.currentTime) * 1000);
         const timer = window.setTimeout(() => {
           if (this.isPlaying) {
             callbacks.onNoteActive?.(mIdx, nIdx);
           }
         }, delayMs);
         this.timers.push(timer);
-
-        noteOffsetSec += durSec;
       });
     });
 
     // 4. Finish callback
-    const totalDelayMs = Math.max(0, (noteOffsetSec - ctx.currentTime) * 1000 + 80);
+    const remainingSec = Math.max(0, (exercise.totalBeats - startAtBeat) * secPerQuarter);
+    const totalDelayMs = Math.max(0, (musicStartSec + remainingSec - ctx.currentTime) * 1000 + 80);
     const finishTimer = window.setTimeout(() => {
       if (this.isPlaying) {
-        this.isPlaying = false;
+        this.stopPlayback();
         callbacks.onFinish?.();
       }
     }, totalDelayMs);
@@ -318,11 +371,15 @@ class SoundEngine {
       metronomeEnabled: boolean;
       playAudioNotes: boolean;
       countIn: boolean;
+      startAtBeat?: number;
     },
     callbacks: SequencePlaybackCallbacks
   ) {
     this.stopPlayback();
     if (exercises.length === 0) return;
+
+    const totalBeats = exercises.reduce((sum, ex) => sum + ex.totalBeats, 0);
+    const startAtBeat = Math.max(0, Math.min(options.startAtBeat ?? 0, totalBeats));
 
     const ctx = this.ensureContext();
     this.isPlaying = true;
@@ -334,7 +391,7 @@ class SoundEngine {
     let cursorSec = startTime;
 
     // 1. Optional count-in once at the start
-    if (options.countIn) {
+    if (options.countIn && startAtBeat === 0) {
       const clickDurSec = firstMetro.quarterBeatsPerClick * secPerQuarter;
       for (let c = 0; c < firstMetro.clicksPerBar; c++) {
         const clickTime = cursorSec + c * clickDurSec;
@@ -350,28 +407,54 @@ class SoundEngine {
       cursorSec += firstMetro.clicksPerBar * clickDurSec;
     }
 
+    const musicStartSec = cursorSec;
+    this.startProgressLoop(
+      ctx,
+      musicStartSec,
+      startAtBeat,
+      totalBeats,
+      secPerQuarter,
+      callbacks.onProgress
+    );
+
     // 2. Schedule every exercise continuously
-    let noteOffsetSec = cursorSec;
+    let beatCursor = 0;
     exercises.forEach((ex, exIdx) => {
+      const exStartBeat = beatCursor;
       const metro = getMetronomeConfig(ex.timeSignature);
-      const clickDurSec = metro.quarterBeatsPerClick * secPerQuarter;
 
       if (options.metronomeEnabled) {
-        for (let m = 0; m < ex.measures.length; m++) {
-          for (let c = 0; c < metro.clicksPerBar; c++) {
-            const clickTime =
-              noteOffsetSec + (m * metro.clicksPerBar + c) * clickDurSec;
-            this.playClick(clickTime, c === 0);
-          }
+        const exEndBeat = exStartBeat + ex.totalBeats;
+        for (
+          let localBeat = 0;
+          localBeat < ex.totalBeats - 0.001;
+          localBeat += metro.quarterBeatsPerClick
+        ) {
+          const globalBeat = exStartBeat + localBeat;
+          if (globalBeat < startAtBeat - 0.001) continue;
+          if (globalBeat >= exEndBeat) break;
+          const clickTime = musicStartSec + (globalBeat - startAtBeat) * secPerQuarter;
+          const barBeats = metro.clicksPerBar * metro.quarterBeatsPerClick;
+          const isDownbeat = Math.abs(localBeat % barBeats) < 0.001;
+          this.playClick(clickTime, isDownbeat);
         }
       }
 
       ex.measures.forEach((measure, mIdx) => {
         measure.notes.forEach((note, nIdx) => {
-          const durSec = note.beats * secPerQuarter;
+          const noteStartBeat = beatCursor;
+          const noteEndBeat = beatCursor + note.beats;
+          beatCursor = noteEndBeat;
+
+          if (noteEndBeat <= startAtBeat + 0.001) return;
+
+          const effectiveStartBeat = Math.max(noteStartBeat, startAtBeat);
+          const noteWhen = musicStartSec + (effectiveStartBeat - startAtBeat) * secPerQuarter;
+          const durSec = (noteEndBeat - effectiveStartBeat) * secPerQuarter;
+
           if (!note.isRest && options.playAudioNotes) {
             this.playWindNote(
-              noteOffsetSec,
+              noteWhen,
               durSec,
               note.concertMidi,
               ex.instrument.id,
@@ -379,24 +462,23 @@ class SoundEngine {
             );
           }
 
-          const delayMs = Math.max(0, (noteOffsetSec - ctx.currentTime) * 1000);
+          const delayMs = Math.max(0, (noteWhen - ctx.currentTime) * 1000);
           const timer = window.setTimeout(() => {
             if (this.isPlaying) {
               callbacks.onNoteActive?.(exIdx, mIdx, nIdx);
             }
           }, delayMs);
           this.timers.push(timer);
-
-          noteOffsetSec += durSec;
         });
       });
     });
 
     // 3. Finish callback
-    const totalDelayMs = Math.max(0, (noteOffsetSec - ctx.currentTime) * 1000 + 80);
+    const remainingSec = Math.max(0, (totalBeats - startAtBeat) * secPerQuarter);
+    const totalDelayMs = Math.max(0, (musicStartSec + remainingSec - ctx.currentTime) * 1000 + 80);
     const finishTimer = window.setTimeout(() => {
       if (this.isPlaying) {
-        this.isPlaying = false;
+        this.stopPlayback();
         callbacks.onFinish?.();
       }
     }, totalDelayMs);
