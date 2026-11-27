@@ -416,6 +416,34 @@ export function App() {
                         );
                       })}
                     </div>
+
+                    {/* Barra de progresso dos exercícios */}
+                    {(() => {
+                      const totalSteps = ls.steps.length;
+                      const completedSteps = ls.steps.filter((st) =>
+                        doneKeys.includes(`${ls.id}-step${st.step}`)
+                      ).length;
+                      const pct =
+                        totalSteps > 0
+                          ? Math.round((completedSteps / totalSteps) * 100)
+                          : 0;
+                      return (
+                        <div className="pt-2 border-t border-slate-800/70">
+                          <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+                            <span>Progresso dos exercícios</span>
+                            <span className="font-mono font-semibold text-slate-300">
+                              {completedSteps}/{totalSteps} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
