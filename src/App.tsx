@@ -9,7 +9,6 @@ import {
   Folder,
   FolderOpen,
   Home,
-  MapPin,
   Play,
   Printer,
   Sparkles,
@@ -52,7 +51,6 @@ export function App() {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [droneOn] = useState<boolean>(false);
   const [currentBeat, setCurrentBeat] = useState<number>(0);
-  const [measurePickerOpen, setMeasurePickerOpen] = useState<boolean>(false);
   const isSeekingRef = useRef<boolean>(false);
   const wasPlayingBeforeSeekRef = useRef<boolean>(false);
   const [activeNote, setActiveNote] = useState<{
@@ -135,28 +133,6 @@ export function App() {
     [fullPageView, bookExercises, exercise.totalBeats]
   );
 
-  const measureGroups = useMemo(() => {
-    let beatCursor = 0;
-    const targetExercises = fullPageView ? bookExercises : [exercise];
-    return targetExercises.map((ex, exIdx) => {
-      const items = ex.measures.map((m, mIdx) => {
-        const startBeat = beatCursor;
-        const mBeats = m.notes.reduce((s, n) => s + n.beats, 0);
-        beatCursor += mBeats;
-        return {
-          id: `${exIdx}-${mIdx}`,
-          number: mIdx + 1,
-          startBeat,
-          endBeat: beatCursor,
-        };
-      });
-      return {
-        title: fullPageView ? `Ex. ${exIdx + 1}` : 'Compassos',
-        items,
-      };
-    });
-  }, [fullPageView, bookExercises, exercise]);
-
   useEffect(() => {
     localStorage.setItem('soprolab_instrument', instrumentId);
     void soundEngine.preloadInstrument(instrumentId);
@@ -176,7 +152,6 @@ export function App() {
     }
     stopAudio();
     setCurrentBeat(0);
-    setMeasurePickerOpen(false);
     setBpm(exercise.recommendedBpm);
     if (droneOn) {
       soundEngine.startDrone(exercise.tonicConcertMidi);
@@ -553,25 +528,11 @@ export function App() {
 
       {/* VIEW 2: FOLHA INTEIRA DA PARTITURA */}
       {view === 'sheet' && (
-        <main className="flex-1 max-w-5xl w-full mx-auto px-0 sm:px-6 py-2 sm:py-5 pb-24 space-y-2.5">
-          {/* Top action above sheet: Compasso + Metrônomo + Notas + Imprimir + Concluir */}
-          <div className="no-print max-w-[820px] mx-auto w-full px-3 sm:px-0 relative">
-            <div className="flex flex-wrap justify-end gap-2">
-              <button
-                onClick={() => setMeasurePickerOpen((v) => !v)}
-                title="Escolher compasso para iniciar"
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-                  measurePickerOpen
-                    ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm'
-                    : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                <MapPin className="w-3.5 h-3.5" />
-                <span>Compasso</span>
-              </button>
-
-              <button
-                onClick={() => setMetronomeEnabled((v) => !v)}
+        <main className="flex-1 max-w-5xl w-full mx-auto px-0 sm:px-6 py-2 sm:py-5 pb-28 sm:pb-24 space-y-2.5">
+          {/* Top action above sheet: Metrônomo + Notas */}
+          <div className="no-print max-w-[820px] mx-auto w-full px-3 sm:px-0 flex justify-end gap-2">
+            <button
+              onClick={() => setMetronomeEnabled((v) => !v)}
               title={metronomeEnabled ? 'Mutar metrônomo' : 'Ativar metrônomo'}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                 metronomeEnabled
@@ -610,21 +571,6 @@ export function App() {
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{markedDone ? 'Praticado!' : 'Concluir'}</span>
             </button>
-            </div>
-
-            {measurePickerOpen && (
-              <div className="mt-2 px-3.5 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/50 text-indigo-100 flex items-center justify-between gap-3">
-                <span className="text-xs sm:text-sm font-medium">
-                  Toque diretamente em qualquer compasso da partitura para começar dele
-                </span>
-                <button
-                  onClick={() => setMeasurePickerOpen(false)}
-                  className="text-xs font-semibold text-indigo-200 hover:text-white px-2.5 py-1 rounded-lg bg-indigo-500/25 cursor-pointer shrink-0"
-                >
-                  Cancelar
-                </button>
-              </div>
-            )}
           </div>
 
           {/* Full Sheet Paper */}
@@ -664,14 +610,6 @@ export function App() {
                   activeFullNote={activeFullNote}
                   showNoteNames={showNoteNames}
                   autoScroll={autoScroll}
-                  selectMode={measurePickerOpen}
-                  onMeasureSelect={(exIdx, mIdx) => {
-                    const target = measureGroups[exIdx]?.items[mIdx];
-                    if (!target) return;
-                    setMeasurePickerOpen(false);
-                    highlightNoteAtBeat(target.startBeat);
-                    startPlaybackAt(target.startBeat);
-                  }}
                 />
               ) : (
                 <SheetMusic
@@ -679,21 +617,13 @@ export function App() {
                   activeNote={activeNote}
                   showNoteNames={showNoteNames}
                   autoScroll={autoScroll}
-                  selectMode={measurePickerOpen}
-                  onMeasureSelect={(mIdx) => {
-                    const target = measureGroups[0]?.items[mIdx];
-                    if (!target) return;
-                    setMeasurePickerOpen(false);
-                    highlightNoteAtBeat(target.startBeat);
-                    startPlaybackAt(target.startBeat);
-                  }}
                 />
               )}
             </div>
           </div>
 
           {/* Fixed Bottom Menu (Barra Andante + Home + BPM + Tocar) for Mobile & Desktop */}
-          <div className="no-print fixed bottom-0 inset-x-0 z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 sm:px-6 pt-2 pb-2.5 shadow-2xl">
+          <div className="no-print fixed bottom-0 inset-x-0 z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 sm:px-6 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-2.5 shadow-2xl">
             <div className="max-w-3xl mx-auto space-y-2">
               {/* Barra andante interativa */}
               {(() => {
