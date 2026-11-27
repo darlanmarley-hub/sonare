@@ -746,12 +746,6 @@ export function App() {
             </div>
           </div>
 
-          <div className="no-print text-center text-xs text-slate-500 pb-4">
-            Atalhos: <kbd className="px-1.5 py-0.5 bg-slate-800 rounded text-slate-300 font-mono">Espaço</kbd> Tocar/Parar •{' '}
-            <kbd className="px-1.5 py-0.5 bg-slate-800 rounded text-slate-300 font-mono">G</kbd> Gerar Novo •{' '}
-            Toque na partitura para parar
-          </div>
-
           {/* Fixed Bottom Menu (Home + BPM + Tocar) for Mobile & Desktop */}
           <div className="no-print fixed bottom-0 inset-x-0 z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 sm:px-6 py-2.5 shadow-2xl">
             <div className="max-w-3xl mx-auto flex items-center justify-between gap-2.5">
