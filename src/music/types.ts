@@ -18,11 +18,11 @@ export type RubankModule =
   | 'intervals'
   | 'sight_reading';
 
-export type KeySignatureId = 'C' | 'F' | 'Bb' | 'Eb' | 'G' | 'D' | 'A';
+export type KeySignatureId = 'C' | 'F' | 'Bb' | 'Eb' | 'Ab' | 'Db' | 'Gb' | 'G' | 'D' | 'A' | 'E' | 'B';
 
-export type TimeSignatureId = '4/4' | '3/4' | '2/4' | '6/8';
+export type TimeSignatureId = '4/4' | '3/4' | '2/4' | '6/8' | '2/2';
 
-export type NoteDuration = 'w' | 'h' | 'hd' | 'q' | 'qd' | '8' | '16';
+export type NoteDuration = 'w' | 'h' | 'hd' | 'q' | 'qd' | '8' | '8d' | '16';
 
 export type ArticulationType = 'none' | 'staccato' | 'tenuto' | 'accent';
 
@@ -60,6 +60,11 @@ export interface GeneratedNote {
   /** Optional slur start/end with next note */
   slurStart?: boolean;
   slurEnd?: boolean;
+  /** Tie across barline */
+  tieToNextBar?: boolean;
+  tieFromPrevBar?: boolean;
+  /** Triplet grouping */
+  triplet?: 'start' | 'mid' | 'end';
   /** Breath mark after this note */
   breathAfter?: boolean;
   /** Note display name e.g. 'Dó', 'Fá#' */

@@ -10,6 +10,7 @@ import {
   Stave,
   StaveNote,
   StaveTie,
+  Tuplet,
   Voice,
 } from 'vexflow';
 import { generateLessonExercise, LESSONS, type LessonId } from '../music/lessons';
@@ -41,29 +42,58 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
 
       const availableWidth = container.clientWidth > 0 ? container.clientWidth : 600;
       const isMobileWidth = availableWidth < 520;
-      const measuresPerRow = showNoteNames
-        ? isMobileWidth
-          ? 2
-          : 4
-        : isMobileWidth
-        ? Math.min(4, exercise.measures.length)
-        : exercise.measures.length <= 10
-        ? exercise.measures.length
-        : 8;
+      const maxNotesInBar = Math.max(
+        1,
+        ...exercise.measures.map((m) => m.notes.length)
+      );
+      const hasDenseBars = maxNotesInBar >= 3;
+
+      const measuresPerRow =
+        maxNotesInBar >= 10
+          ? isMobileWidth
+            ? 1
+            : showNoteNames
+            ? 1
+            : 2
+          : maxNotesInBar >= 6
+          ? isMobileWidth
+            ? 1
+            : 2
+          : showNoteNames
+          ? isMobileWidth
+            ? 1
+            : maxNotesInBar <= 3
+            ? Math.min(3, exercise.measures.length)
+            : Math.min(2, exercise.measures.length)
+          : hasDenseBars
+          ? isMobileWidth
+            ? 2
+            : Math.min(4, exercise.measures.length)
+          : isMobileWidth
+          ? Math.min(4, exercise.measures.length)
+          : exercise.measures.length <= 10
+          ? exercise.measures.length
+          : 8;
       const rows = Math.ceil(exercise.measures.length / measuresPerRow);
       const totalWidth = availableWidth;
       const leftMargin = isMobileWidth ? 4 : 8;
       const rightPadding = isMobileWidth ? 4 : 8;
       const usableWidth = totalWidth - leftMargin - rightPadding;
-      const firstExtra = Math.min(48, Math.round(totalWidth * (isMobileWidth ? 0.14 : 0.08)));
+      const hasKeySig = exercise.keySignature !== 'C';
+      const firstExtra = Math.min(
+        hasKeySig ? 64 : 52,
+        Math.round(
+          totalWidth * (isMobileWidth ? (hasDenseBars ? 0.16 : 0.14) : hasKeySig ? 0.1 : 0.08)
+        )
+      );
       const rowHeight = showNoteNames
         ? isMobileWidth
-          ? 106
-          : 102
+          ? 132
+          : 128
         : isMobileWidth
-        ? 88
-        : 84;
-      const totalHeight = rows * rowHeight + 16;
+        ? 102
+        : 98;
+      const totalHeight = rows * rowHeight + 20;
 
       const renderer = new Renderer(container, Renderer.Backends.SVG);
       renderer.resize(totalWidth, totalHeight);
@@ -92,7 +122,8 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
         const baseWidth = (usableWidth - firstExtra) / countInRow;
 
         let x = leftMargin;
-        const y = 20 + r * rowHeight;
+        const y = 24 + r * rowHeight;
+        let prevBarTieOut: StaveNote | null = null;
 
         for (let mIdx = startIdx; mIdx < endIdx; mIdx++) {
           const measure = exercise.measures[mIdx];
@@ -109,7 +140,9 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
             }
           }
           if (isVeryFirst) {
-            stave.addTimeSignature(exercise.timeSignature);
+            stave.addTimeSignature(
+              exercise.timeSignature === '2/2' ? 'C|' : exercise.timeSignature
+            );
           }
           if (isVeryLast) {
             stave.setEndBarType(3);
@@ -119,6 +152,8 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
 
           const vfNotes: StaveNote[] = [];
           const ties: StaveTie[] = [];
+          const tuplets: Tuplet[] = [];
+          let tripletGroup: StaveNote[] = [];
           let pendingSlurStart: StaveNote | null = null;
 
           measure.notes.forEach((n, nIdx) => {
@@ -158,8 +193,9 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
             }
 
             if (showNoteNames && n.label && !n.isRest) {
+              const labelFontSize = measure.notes.length >= 6 ? 8 : 9;
               const labelAnn = new Annotation(n.label)
-                .setFont('Inter', 9, '500')
+                .setFont('Inter', labelFontSize, '500')
                 .setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
               staveNote.addModifier(labelAnn);
             }
@@ -189,6 +225,48 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
               pendingSlurStart = null;
             }
 
+            if (n.tieFromPrevBar && prevBarTieOut) {
+              ties.push(
+                new StaveTie({
+                  firstNote: prevBarTieOut,
+                  lastNote: staveNote,
+                  firstIndexes: [0],
+                  lastIndexes: [0],
+                })
+              );
+              prevBarTieOut = null;
+            } else if (n.tieFromPrevBar) {
+              ties.push(
+                new StaveTie({
+                  lastNote: staveNote,
+                  lastIndexes: [0],
+                })
+              );
+            }
+
+            if (n.tieToNextBar) {
+              prevBarTieOut = staveNote;
+              if (mIdx === endIdx - 1) {
+                ties.push(
+                  new StaveTie({
+                    firstNote: staveNote,
+                    firstIndexes: [0],
+                  })
+                );
+                prevBarTieOut = null;
+              }
+            }
+
+            if (n.triplet === 'start') {
+              tripletGroup = [staveNote];
+            } else if (n.triplet === 'mid' && tripletGroup.length > 0) {
+              tripletGroup.push(staveNote);
+            } else if (n.triplet === 'end' && tripletGroup.length > 0) {
+              tripletGroup.push(staveNote);
+              tuplets.push(new Tuplet(tripletGroup));
+              tripletGroup = [];
+            }
+
             vfNotes.push(staveNote);
           });
 
@@ -201,14 +279,18 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
             maintainStemDirections: true,
           });
 
-          const noteStartOffset = isFirstInRow ? (isVeryFirst ? 68 : 44) : 8;
+          const keySigOffset = hasKeySig ? 14 : 0;
+          const noteStartOffset = isFirstInRow
+            ? (isVeryFirst ? 68 : 44) + keySigOffset
+            : 10;
           new Formatter()
             .joinVoices([voice])
-            .format([voice], Math.max(24, width - noteStartOffset - 8));
+            .format([voice], Math.max(24, width - noteStartOffset - 10));
 
           voice.draw(context, stave);
           beams.forEach((b) => b.setContext(context).draw());
           ties.forEach((t) => t.setContext(context).draw());
+          tuplets.forEach((tp) => tp.setContext(context).draw());
 
           // Highlight around the active note/rest in app indigo color (#4f46e5)
           if (activeNote && activeNote.measureIdx === mIdx && svg) {
@@ -302,7 +384,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
 
   // Exclude the trailing "Variação" step from the fixed book page
   const bookExercises = useMemo(() => {
-    const fixedSteps = lessonMeta.steps.slice(0, -1);
+    const fixedSteps = lessonMeta.steps.filter((st) => st.label !== 'Variação');
     return fixedSteps.map((st) => ({
       stepInfo: st,
       exercise: generateLessonExercise(lessonId, instrumentId, st.step, 1),
@@ -310,7 +392,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
   }, [lessonId, instrumentId, lessonMeta]);
 
   return (
-    <div className="space-y-0.5">
+    <div className={showNoteNames ? 'space-y-5' : 'space-y-3'}>
       {bookExercises.map(({ stepInfo, exercise }, exIdx) => {
         const isActiveExercise = activeFullNote?.exerciseIdx === exIdx;
 
@@ -320,14 +402,14 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
             ref={isActiveExercise ? activeRowRef : undefined}
             className="relative px-0 sm:px-2 pt-1"
           >
-            {/* Exercise number positioned above the start of the staff */}
-            <div className="pl-1 sm:pl-2 -mb-3 relative z-10 pointer-events-none">
+            {/* Exercise number positioned cleanly above the staff */}
+            <div className="pl-1 sm:pl-2 mb-0.5 relative z-10 pointer-events-none">
               <span
                 className={`font-serif text-xs font-bold ${
                   isActiveExercise ? 'text-indigo-700' : 'text-slate-600'
                 }`}
               >
-                {stepInfo.step}.
+                {stepInfo.step}. {stepInfo.label}
               </span>
             </div>
 

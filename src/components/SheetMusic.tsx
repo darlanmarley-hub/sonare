@@ -10,6 +10,7 @@ import {
   Stave,
   StaveNote,
   StaveTie,
+  Tuplet,
   Voice,
 } from 'vexflow';
 import type { Exercise } from '../music/types';
@@ -80,7 +81,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
       const firstExtra = countInRow > 1 ? Math.min(64, Math.round(availableWidth * 0.09)) : 0;
       const baseWidth = (usableWidth - firstExtra) / countInRow;
       const totalWidth = availableWidth;
-      const totalHeight = showNoteNames ? 136 : 122;
+      const totalHeight = showNoteNames ? 148 : 126;
 
       const renderer = new Renderer(container, Renderer.Backends.SVG);
       renderer.resize(totalWidth, totalHeight);
@@ -103,7 +104,8 @@ const SystemRow: React.FC<SystemRowProps> = ({
       const beatValue = parseInt(denStr, 10);
 
       let x = leftMargin;
-      const y = 22;
+      const y = 26;
+      let prevBarTieOut: StaveNote | null = null;
 
       for (let mIdx = startIdx; mIdx < endIdx; mIdx++) {
         const measure = exercise.measures[mIdx];
@@ -120,7 +122,9 @@ const SystemRow: React.FC<SystemRowProps> = ({
           }
         }
         if (isVeryFirst) {
-          stave.addTimeSignature(exercise.timeSignature);
+          stave.addTimeSignature(
+            exercise.timeSignature === '2/2' ? 'C|' : exercise.timeSignature
+          );
         }
         if (isVeryLast) {
           stave.setEndBarType(3);
@@ -130,6 +134,8 @@ const SystemRow: React.FC<SystemRowProps> = ({
 
         const vfNotes: StaveNote[] = [];
         const ties: StaveTie[] = [];
+        const tuplets: Tuplet[] = [];
+        let tripletGroup: StaveNote[] = [];
         let pendingSlurStart: StaveNote | null = null;
 
         measure.notes.forEach((n, nIdx) => {
@@ -169,8 +175,9 @@ const SystemRow: React.FC<SystemRowProps> = ({
           }
 
           if (showNoteNames && n.label && !n.isRest) {
+            const labelFontSize = measure.notes.length >= 6 ? 8 : 10;
             const labelAnn = new Annotation(n.label)
-              .setFont('Inter', 10, '600')
+              .setFont('Inter', labelFontSize, '600')
               .setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
             staveNote.addModifier(labelAnn);
           }
@@ -200,6 +207,48 @@ const SystemRow: React.FC<SystemRowProps> = ({
             pendingSlurStart = null;
           }
 
+          if (n.tieFromPrevBar && prevBarTieOut) {
+            ties.push(
+              new StaveTie({
+                firstNote: prevBarTieOut,
+                lastNote: staveNote,
+                firstIndexes: [0],
+                lastIndexes: [0],
+              })
+            );
+            prevBarTieOut = null;
+          } else if (n.tieFromPrevBar) {
+            ties.push(
+              new StaveTie({
+                lastNote: staveNote,
+                lastIndexes: [0],
+              })
+            );
+          }
+
+          if (n.tieToNextBar) {
+            prevBarTieOut = staveNote;
+            if (mIdx === endIdx - 1) {
+              ties.push(
+                new StaveTie({
+                  firstNote: staveNote,
+                  firstIndexes: [0],
+                })
+              );
+              prevBarTieOut = null;
+            }
+          }
+
+          if (n.triplet === 'start') {
+            tripletGroup = [staveNote];
+          } else if (n.triplet === 'mid' && tripletGroup.length > 0) {
+            tripletGroup.push(staveNote);
+          } else if (n.triplet === 'end' && tripletGroup.length > 0) {
+            tripletGroup.push(staveNote);
+            tuplets.push(new Tuplet(tripletGroup));
+            tripletGroup = [];
+          }
+
           vfNotes.push(staveNote);
         });
 
@@ -212,7 +261,10 @@ const SystemRow: React.FC<SystemRowProps> = ({
           maintainStemDirections: true,
         });
 
-        const noteStartOffset = isFirstInRow ? (isVeryFirst ? 82 : 52) : 12;
+        const keySigExtra = exercise.keySignature !== 'C' ? 16 : 0;
+        const noteStartOffset = isFirstInRow
+          ? (isVeryFirst ? 82 : 52) + keySigExtra
+          : 12;
         new Formatter()
           .joinVoices([voice])
           .format([voice], Math.max(40, width - noteStartOffset - 12));
@@ -220,6 +272,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
         voice.draw(context, stave);
         beams.forEach((b) => b.setContext(context).draw());
         ties.forEach((t) => t.setContext(context).draw());
+        tuplets.forEach((tp) => tp.setContext(context).draw());
 
         // Highlight around the active note/rest in app indigo color (#4f46e5)
         if (activeNote && activeNote.measureIdx === mIdx && svg) {
@@ -295,17 +348,32 @@ export const SheetMusic: React.FC<SheetMusicProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const measuresPerRow = showNoteNames
-    ? isMobile
-      ? 1
-      : 2
-    : isMobile
-    ? 2
-    : 4;
+  const maxNotesInBar = Math.max(
+    1,
+    ...exercise.measures.map((m) => m.notes.length)
+  );
+  const measuresPerRow =
+    maxNotesInBar >= 10
+      ? isMobile
+        ? 1
+        : showNoteNames
+        ? 1
+        : 2
+      : maxNotesInBar >= 6
+      ? isMobile
+        ? 1
+        : 2
+      : showNoteNames
+      ? isMobile
+        ? 1
+        : 2
+      : isMobile
+      ? 2
+      : 4;
   const rows = Math.ceil(exercise.measures.length / measuresPerRow);
 
   return (
-    <div className="w-full space-y-0 py-1">
+    <div className={`w-full py-1 ${showNoteNames ? 'space-y-2' : 'space-y-1'}`}>
       {Array.from({ length: rows }).map((_, rIdx) => {
         const start = rIdx * measuresPerRow;
         const end = start + measuresPerRow;

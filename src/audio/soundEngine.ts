@@ -26,6 +26,8 @@ function getMetronomeConfig(timeSig: TimeSignatureId): {
       return { clicksPerBar: 3, quarterBeatsPerClick: 1 };
     case '2/4':
       return { clicksPerBar: 2, quarterBeatsPerClick: 1 };
+    case '2/2':
+      return { clicksPerBar: 2, quarterBeatsPerClick: 2 };
     case '6/8':
       return { clicksPerBar: 2, quarterBeatsPerClick: 1.5 }; // dotted quarter pulse
   }
@@ -318,39 +320,70 @@ class SoundEngine {
       }
     }
 
-    // 3. Schedule notes from startAtBeat
+    // 3. Schedule notes from startAtBeat (sustaining tied same-pitch notes)
+    const flatNotes: {
+      mIdx: number;
+      nIdx: number;
+      note: Exercise['measures'][0]['notes'][0];
+      startBeat: number;
+      endBeat: number;
+    }[] = [];
     let beatCursor = 0;
     exercise.measures.forEach((measure, mIdx) => {
       measure.notes.forEach((note, nIdx) => {
-        const noteStartBeat = beatCursor;
-        const noteEndBeat = beatCursor + note.beats;
-        beatCursor = noteEndBeat;
-
-        if (noteEndBeat <= startAtBeat + 0.001) return;
-
-        const effectiveStartBeat = Math.max(noteStartBeat, startAtBeat);
-        const noteWhen = musicStartSec + (effectiveStartBeat - startAtBeat) * secPerQuarter;
-        const durSec = (noteEndBeat - effectiveStartBeat) * secPerQuarter;
-
-        if (!note.isRest && options.playAudioNotes) {
-          this.playWindNote(
-            noteWhen,
-            durSec,
-            note.concertMidi,
-            exercise.instrument.id,
-            note.articulation
-          );
-        }
-
-        const delayMs = Math.max(0, (noteWhen - ctx.currentTime) * 1000);
-        const timer = window.setTimeout(() => {
-          if (this.isPlaying) {
-            callbacks.onNoteActive?.(mIdx, nIdx);
-          }
-        }, delayMs);
-        this.timers.push(timer);
+        flatNotes.push({ mIdx, nIdx, note, startBeat: beatCursor, endBeat: beatCursor + note.beats });
+        beatCursor += note.beats;
       });
     });
+
+    for (let i = 0; i < flatNotes.length; i++) {
+      const item = flatNotes[i];
+      if (item.endBeat <= startAtBeat + 0.001) continue;
+
+      const prev = i > 0 ? flatNotes[i - 1] : null;
+      const isTiedFromPrev =
+        !item.note.isRest &&
+        prev !== null &&
+        !prev.note.isRest &&
+        prev.note.concertMidi === item.note.concertMidi &&
+        (item.note.tieFromPrevBar || (prev.note.slurStart && item.note.slurEnd)) &&
+        prev.endBeat > startAtBeat + 0.001;
+
+      const effectiveStartBeat = Math.max(item.startBeat, startAtBeat);
+      const noteWhen = musicStartSec + (effectiveStartBeat - startAtBeat) * secPerQuarter;
+
+      if (!item.note.isRest && options.playAudioNotes && !isTiedFromPrev) {
+        let totalEndBeat = item.endBeat;
+        let j = i + 1;
+        while (j < flatNotes.length) {
+          const nextItem = flatNotes[j];
+          const prevItem = flatNotes[j - 1];
+          const continues =
+            !nextItem.note.isRest &&
+            nextItem.note.concertMidi === item.note.concertMidi &&
+            (nextItem.note.tieFromPrevBar || (prevItem.note.slurStart && nextItem.note.slurEnd));
+          if (!continues) break;
+          totalEndBeat = nextItem.endBeat;
+          j++;
+        }
+        const durSec = (totalEndBeat - effectiveStartBeat) * secPerQuarter;
+        this.playWindNote(
+          noteWhen,
+          durSec,
+          item.note.concertMidi,
+          exercise.instrument.id,
+          item.note.articulation
+        );
+      }
+
+      const delayMs = Math.max(0, (noteWhen - ctx.currentTime) * 1000);
+      const timer = window.setTimeout(() => {
+        if (this.isPlaying) {
+          callbacks.onNoteActive?.(item.mIdx, item.nIdx);
+        }
+      }, delayMs);
+      this.timers.push(timer);
+    }
 
     // 4. Finish callback
     const remainingSec = Math.max(0, (exercise.totalBeats - startAtBeat) * secPerQuarter);
@@ -440,37 +473,68 @@ class SoundEngine {
         }
       }
 
+      const flatExNotes: {
+        mIdx: number;
+        nIdx: number;
+        note: Exercise['measures'][0]['notes'][0];
+        startBeat: number;
+        endBeat: number;
+      }[] = [];
       ex.measures.forEach((measure, mIdx) => {
         measure.notes.forEach((note, nIdx) => {
-          const noteStartBeat = beatCursor;
-          const noteEndBeat = beatCursor + note.beats;
-          beatCursor = noteEndBeat;
-
-          if (noteEndBeat <= startAtBeat + 0.001) return;
-
-          const effectiveStartBeat = Math.max(noteStartBeat, startAtBeat);
-          const noteWhen = musicStartSec + (effectiveStartBeat - startAtBeat) * secPerQuarter;
-          const durSec = (noteEndBeat - effectiveStartBeat) * secPerQuarter;
-
-          if (!note.isRest && options.playAudioNotes) {
-            this.playWindNote(
-              noteWhen,
-              durSec,
-              note.concertMidi,
-              ex.instrument.id,
-              note.articulation
-            );
-          }
-
-          const delayMs = Math.max(0, (noteWhen - ctx.currentTime) * 1000);
-          const timer = window.setTimeout(() => {
-            if (this.isPlaying) {
-              callbacks.onNoteActive?.(exIdx, mIdx, nIdx);
-            }
-          }, delayMs);
-          this.timers.push(timer);
+          flatExNotes.push({ mIdx, nIdx, note, startBeat: beatCursor, endBeat: beatCursor + note.beats });
+          beatCursor += note.beats;
         });
       });
+
+      for (let i = 0; i < flatExNotes.length; i++) {
+        const item = flatExNotes[i];
+        if (item.endBeat <= startAtBeat + 0.001) continue;
+
+        const prev = i > 0 ? flatExNotes[i - 1] : null;
+        const isTiedFromPrev =
+          !item.note.isRest &&
+          prev !== null &&
+          !prev.note.isRest &&
+          prev.note.concertMidi === item.note.concertMidi &&
+          (item.note.tieFromPrevBar || (prev.note.slurStart && item.note.slurEnd)) &&
+          prev.endBeat > startAtBeat + 0.001;
+
+        const effectiveStartBeat = Math.max(item.startBeat, startAtBeat);
+        const noteWhen = musicStartSec + (effectiveStartBeat - startAtBeat) * secPerQuarter;
+
+        if (!item.note.isRest && options.playAudioNotes && !isTiedFromPrev) {
+          let totalEndBeat = item.endBeat;
+          let j = i + 1;
+          while (j < flatExNotes.length) {
+            const nextItem = flatExNotes[j];
+            const prevItem = flatExNotes[j - 1];
+            const continues =
+              !nextItem.note.isRest &&
+              nextItem.note.concertMidi === item.note.concertMidi &&
+              (nextItem.note.tieFromPrevBar || (prevItem.note.slurStart && nextItem.note.slurEnd));
+            if (!continues) break;
+            totalEndBeat = nextItem.endBeat;
+            j++;
+          }
+          const durSec = (totalEndBeat - effectiveStartBeat) * secPerQuarter;
+          this.playWindNote(
+            noteWhen,
+            durSec,
+            item.note.concertMidi,
+            ex.instrument.id,
+            item.note.articulation
+          );
+        }
+
+        const delayMs = Math.max(0, (noteWhen - ctx.currentTime) * 1000);
+        const timer = window.setTimeout(() => {
+          if (this.isPlaying) {
+            callbacks.onNoteActive?.(exIdx, item.mIdx, item.nIdx);
+          }
+        }, delayMs);
+        this.timers.push(timer);
+      }
     });
 
     // 3. Finish callback
