@@ -1,4 +1,4 @@
-suba import { INSTRUMENTS } from './instruments';
+import { INSTRUMENTS } from './instruments';
 import type {
   Exercise,
   GeneratedMeasure,
