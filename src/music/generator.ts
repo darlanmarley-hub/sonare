@@ -255,6 +255,8 @@ function getBeatsPerMeasure(timeSig: TimeSignatureId): number {
       return 2;
     case '6/8':
       return 3;
+    case '2/2':
+      return 4;
   }
 }
 
@@ -268,6 +270,8 @@ function getFullBarDuration(timeSig: TimeSignatureId): { dur: NoteDuration; beat
       return { dur: 'h', beats: 2 };
     case '6/8':
       return { dur: 'hd', beats: 3 };
+    case '2/2':
+      return { dur: 'w', beats: 4 };
   }
 }
 

@@ -4173,7 +4173,6 @@ function generateLesson18(
     { vexKey: `b/${octBase}`, writtenMidi: 71 + octShift, ptName: 'Si♮4', accidental: 'n' }, // 15
   ];
 
-  const hd = (idx: number) => makeLessonNote(notes[idx], 'hd', 3, t);
   const h = (idx: number) => makeLessonNote(notes[idx], 'h', 2, t);
   const qd = (idx: number) => makeLessonNote(notes[idx], 'qd', 1.5, t);
   const q = (idx: number) => makeLessonNote(notes[idx], 'q', 1, t);
@@ -4181,7 +4180,6 @@ function generateLesson18(
     ...makeLessonNote(notes[idx], '8', 0.5, t),
     ...extra,
   });
-  const qr = () => makeLessonRest(clef, 'q', 1);
   const er = () => makeLessonRest(clef, '8', 0.5);
 
   let rawBars: GeneratedNote[][] = [];
@@ -4957,9 +4955,6 @@ function generateLesson22(
       // Trio to "Airport" March (32 bars in C)
       keySignature = 'C';
       rawBars = [
-        [w(10)], [h(11, { slurStart: true }), q(11, { slurEnd: true }), qr()], [q(8), q(12), w(12)[0] ? q(12) : q(12)],
-      ].slice(0, 0); // build clean 32-bar march below
-      rawBars = [
         [w(10)],
         [h(11, { slurStart: true }), q(11, { slurEnd: true }), qr()],
         [q(8), q(12), h(12)],
@@ -5624,7 +5619,10 @@ function generateLesson26(
     ...makeLessonNote(notes[idx], '8', 0.5, t),
     ...extra,
   });
-  const s16 = (idx: number) => makeLessonNote(notes[idx], '16', 0.25, t);
+  const s16 = (idx: number, extra?: Partial<GeneratedNote>) => ({
+    ...makeLessonNote(notes[idx], '16', 0.25, t),
+    ...extra,
+  });
   const qr = () => makeLessonRest(clef, 'q', 1);
   const er = () => makeLessonRest(clef, '8', 0.5);
 
@@ -6161,7 +6159,10 @@ function generateLesson29(
     ...makeLessonNote(notes[idx], '8', 0.5, t),
     ...extra,
   });
-  const s16 = (idx: number) => makeLessonNote(notes[idx], '16', 0.25, t);
+  const s16 = (idx: number, extra?: Partial<GeneratedNote>) => ({
+    ...makeLessonNote(notes[idx], '16', 0.25, t),
+    ...extra,
+  });
   const er = () => makeLessonRest(clef, '8', 0.5);
 
   let rawBars: GeneratedNote[][] = [];
@@ -6344,7 +6345,10 @@ function generateLesson30(
     ...makeLessonNote(notes[idx], '8', 0.5, t),
     ...extra,
   });
-  const s16 = (idx: number) => makeLessonNote(notes[idx], '16', 0.25, t);
+  const s16 = (idx: number, extra?: Partial<GeneratedNote>) => ({
+    ...makeLessonNote(notes[idx], '16', 0.25, t),
+    ...extra,
+  });
   const qr = () => makeLessonRest(clef, 'q', 1);
   const er = () => makeLessonRest(clef, '8', 0.5);
 
@@ -6736,7 +6740,10 @@ function generateLesson32(
     ...makeLessonNote(notes[idx], '8', 0.5, t),
     ...extra,
   });
-  const s16 = (idx: number) => makeLessonNote(notes[idx], '16', 0.25, t);
+  const s16 = (idx: number, extra?: Partial<GeneratedNote>) => ({
+    ...makeLessonNote(notes[idx], '16', 0.25, t),
+    ...extra,
+  });
   const er = () => makeLessonRest(clef, '8', 0.5);
 
   let rawBars: GeneratedNote[][] = [];
@@ -7141,7 +7148,10 @@ function generateLesson34(
   const q = (idx: number) => makeLessonNote(notes[idx], 'q', 1, t);
   const ed = (idx: number) => makeLessonNote(notes[idx], '8d', 0.75, t);
   const e = (idx: number) => makeLessonNote(notes[idx], '8', 0.5, t);
-  const s16 = (idx: number) => makeLessonNote(notes[idx], '16', 0.25, t);
+  const s16 = (idx: number, extra?: Partial<GeneratedNote>) => ({
+    ...makeLessonNote(notes[idx], '16', 0.25, t),
+    ...extra,
+  });
   const hr = () => makeLessonRest(clef, 'h', 2);
   const qr = () => makeLessonRest(clef, 'q', 1);
   const er = () => makeLessonRest(clef, '8', 0.5);
@@ -7324,7 +7334,10 @@ function generateLesson35(
     ...makeLessonNote(notes[idx], '8', 0.5, t),
     ...extra,
   });
-  const s16 = (idx: number) => makeLessonNote(notes[idx], '16', 0.25, t);
+  const s16 = (idx: number, extra?: Partial<GeneratedNote>) => ({
+    ...makeLessonNote(notes[idx], '16', 0.25, t),
+    ...extra,
+  });
   const qr = () => makeLessonRest(clef, 'q', 1);
 
   let rawBars: GeneratedNote[][] = [];
@@ -7934,7 +7947,10 @@ function generateLesson38(
     ...makeLessonNote(notes[idx], '8', 0.5, t),
     ...extra,
   });
-  const s16 = (idx: number) => makeLessonNote(notes[idx], '16', 0.25, t);
+  const s16 = (idx: number, extra?: Partial<GeneratedNote>) => ({
+    ...makeLessonNote(notes[idx], '16', 0.25, t),
+    ...extra,
+  });
   const hr = () => makeLessonRest(clef, 'h', 2);
   const qr = () => makeLessonRest(clef, 'q', 1);
   const er = () => makeLessonRest(clef, '8', 0.5);
@@ -8925,7 +8941,10 @@ function generateLesson43(
     ...makeLessonNote(notes[idx], '8', 0.5, t),
     ...extra,
   });
-  const s16 = (idx: number) => makeLessonNote(notes[idx], '16', 0.25, t);
+  const s16 = (idx: number, extra?: Partial<GeneratedNote>) => ({
+    ...makeLessonNote(notes[idx], '16', 0.25, t),
+    ...extra,
+  });
   const trip = (a: number, b: number, c: number): GeneratedNote[] => [
     { ...makeLessonNote(notes[a], '8', 1 / 3, t), triplet: 'start' },
     { ...makeLessonNote(notes[b], '8', 1 / 3, t), triplet: 'mid' },
