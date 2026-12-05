@@ -1,4 +1,4 @@
-import { INSTRUMENTS } from './instruments';
+suba import { INSTRUMENTS } from './instruments';
 import type {
   Exercise,
   GeneratedMeasure,
@@ -4653,10 +4653,10 @@ function generateLesson20(
       (keySignature === 'F'
         ? notes[1].writtenMidi
         : keySignature === 'G'
-        ? notes[2].writtenMidi
-        : keySignature === 'Bb'
-        ? notes[4].writtenMidi
-        : notes[6].writtenMidi) + t,
+          ? notes[2].writtenMidi
+          : keySignature === 'Bb'
+            ? notes[4].writtenMidi
+            : notes[6].writtenMidi) + t,
   };
 }
 
@@ -4838,10 +4838,10 @@ function generateLesson21(
       (keySignature === 'G'
         ? notes[1].writtenMidi
         : keySignature === 'Bb'
-        ? notes[3].writtenMidi
-        : keySignature === 'F'
-        ? notes[0].writtenMidi
-        : notes[5].writtenMidi) + t,
+          ? notes[3].writtenMidi
+          : keySignature === 'F'
+            ? notes[0].writtenMidi
+            : notes[5].writtenMidi) + t,
   };
 }
 
@@ -5386,10 +5386,10 @@ function generateLesson24(
       (keySignature === 'F'
         ? notes[1].writtenMidi
         : keySignature === 'G'
-        ? notes[3].writtenMidi
-        : keySignature === 'Bb'
-        ? notes[5].writtenMidi
-        : notes[7].writtenMidi) + t,
+          ? notes[3].writtenMidi
+          : keySignature === 'Bb'
+            ? notes[5].writtenMidi
+            : notes[7].writtenMidi) + t,
   };
 }
 
@@ -5763,12 +5763,12 @@ function generateLesson26(
       (keySignature === 'Bb'
         ? notes[6].writtenMidi
         : keySignature === 'D'
-        ? notes[0].writtenMidi
-        : keySignature === 'G'
-        ? notes[4].writtenMidi
-        : keySignature === 'F'
-        ? notes[2].writtenMidi
-        : notes[8].writtenMidi) + t,
+          ? notes[0].writtenMidi
+          : keySignature === 'G'
+            ? notes[4].writtenMidi
+            : keySignature === 'F'
+              ? notes[2].writtenMidi
+              : notes[8].writtenMidi) + t,
   };
 }
 
@@ -9310,17 +9310,17 @@ function generateMajorScalesRef(
   const rawBars: GeneratedNote[][] =
     spec.octaves === 2
       ? [
-          [q(0), e(1), e(2), e(3), e(4), e(5), e(6)],
-          [q(7), e(8), e(9), e(10), e(11), e(12), e(13)],
-          [q(14), e(13), e(12), e(11), e(10), e(9), e(8)],
-          [q(7), e(6), e(5), e(4), e(3), e(2), e(1)],
-          [w(0)],
-        ]
+        [q(0), e(1), e(2), e(3), e(4), e(5), e(6)],
+        [q(7), e(8), e(9), e(10), e(11), e(12), e(13)],
+        [q(14), e(13), e(12), e(11), e(10), e(9), e(8)],
+        [q(7), e(6), e(5), e(4), e(3), e(2), e(1)],
+        [w(0)],
+      ]
       : [
-          [q(0), e(1), e(2), e(3), e(4), e(5), e(6)],
-          [q(7), e(6), e(5), e(4), e(3), e(2), e(1)],
-          [w(0)],
-        ];
+        [q(0), e(1), e(2), e(3), e(4), e(5), e(6)],
+        [q(7), e(6), e(5), e(4), e(3), e(2), e(1)],
+        [w(0)],
+      ];
 
   const measures: GeneratedMeasure[] = rawBars.map((notes, index) => ({
     index,
@@ -9492,35 +9492,35 @@ function generateMinorScalesRef(
   const rawBars: GeneratedNote[][] =
     spec.octaves === 2
       ? [
-          buildBar([
-            { d: 0, asc: true, dur: 'q', beats: 1 },
-            ...[1, 2, 3, 4, 5, 6].map((d) => ({ d, asc: true, dur: '8' as const, beats: 0.5 })),
-          ]),
-          buildBar([
-            { d: 7, asc: true, dur: 'q', beats: 1 },
-            ...[8, 9, 10, 11, 12, 13].map((d) => ({ d, asc: true, dur: '8' as const, beats: 0.5 })),
-          ]),
-          buildBar([
-            { d: 14, asc: false, dur: 'q', beats: 1 },
-            ...[13, 12, 11, 10, 9, 8].map((d) => ({ d, asc: false, dur: '8' as const, beats: 0.5 })),
-          ]),
-          buildBar([
-            { d: 7, asc: false, dur: 'q', beats: 1 },
-            ...[6, 5, 4, 3, 2, 1].map((d) => ({ d, asc: false, dur: '8' as const, beats: 0.5 })),
-          ]),
-          buildBar([{ d: 0, asc: false, dur: 'w', beats: 4 }]),
-        ]
+        buildBar([
+          { d: 0, asc: true, dur: 'q', beats: 1 },
+          ...[1, 2, 3, 4, 5, 6].map((d) => ({ d, asc: true, dur: '8' as const, beats: 0.5 })),
+        ]),
+        buildBar([
+          { d: 7, asc: true, dur: 'q', beats: 1 },
+          ...[8, 9, 10, 11, 12, 13].map((d) => ({ d, asc: true, dur: '8' as const, beats: 0.5 })),
+        ]),
+        buildBar([
+          { d: 14, asc: false, dur: 'q', beats: 1 },
+          ...[13, 12, 11, 10, 9, 8].map((d) => ({ d, asc: false, dur: '8' as const, beats: 0.5 })),
+        ]),
+        buildBar([
+          { d: 7, asc: false, dur: 'q', beats: 1 },
+          ...[6, 5, 4, 3, 2, 1].map((d) => ({ d, asc: false, dur: '8' as const, beats: 0.5 })),
+        ]),
+        buildBar([{ d: 0, asc: false, dur: 'w', beats: 4 }]),
+      ]
       : [
-          buildBar([
-            { d: 0, asc: true, dur: 'q', beats: 1 },
-            ...[1, 2, 3, 4, 5, 6].map((d) => ({ d, asc: true, dur: '8' as const, beats: 0.5 })),
-          ]),
-          buildBar([
-            { d: 7, asc: false, dur: 'q', beats: 1 },
-            ...[6, 5, 4, 3, 2, 1].map((d) => ({ d, asc: false, dur: '8' as const, beats: 0.5 })),
-          ]),
-          buildBar([{ d: 0, asc: false, dur: 'w', beats: 4 }]),
-        ];
+        buildBar([
+          { d: 0, asc: true, dur: 'q', beats: 1 },
+          ...[1, 2, 3, 4, 5, 6].map((d) => ({ d, asc: true, dur: '8' as const, beats: 0.5 })),
+        ]),
+        buildBar([
+          { d: 7, asc: false, dur: 'q', beats: 1 },
+          ...[6, 5, 4, 3, 2, 1].map((d) => ({ d, asc: false, dur: '8' as const, beats: 0.5 })),
+        ]),
+        buildBar([{ d: 0, asc: false, dur: 'w', beats: 4 }]),
+      ];
 
   const measures: GeneratedMeasure[] = rawBars.map((notes, index) => ({
     index,
