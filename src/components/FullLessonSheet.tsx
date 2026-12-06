@@ -15,11 +15,18 @@ import {
 } from 'vexflow';
 import { generateLessonExercise, LESSONS, type LessonId } from '../music/lessons';
 import type { Exercise, InstrumentId } from '../music/types';
+import {
+  collectRowNoteLabel,
+  drawRowNoteLabels,
+  scrollRowIntoSafeView,
+  type RowNoteLabelItem,
+} from './sheetLabelHelper';
 
 interface SingleLineSheetProps {
   exercise: Exercise;
   activeNote: { measureIdx: number; noteIdx: number } | null;
   showNoteNames: boolean;
+  autoScroll: boolean;
   selectMode?: boolean;
   onMeasureSelect?: (measureIdx: number) => void;
 }
@@ -28,10 +35,17 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
   exercise,
   activeNote,
   showNoteNames,
+  autoScroll,
   selectMode,
   onMeasureSelect,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const activeRowAnchorRef = useRef<HTMLDivElement>(null);
+  const lastScrolledRowRef = useRef<number | null>(null);
+  const rowMetricsRef = useRef<{ measuresPerRow: number; rowHeight: number }>({
+    measuresPerRow: 1,
+    rowHeight: 102,
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -48,32 +62,27 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
       );
       const hasDenseBars = maxNotesInBar >= 3;
 
-      const measuresPerRow =
-        maxNotesInBar >= 10
-          ? isMobileWidth
-            ? 1
-            : showNoteNames
-            ? 1
-            : 2
-          : maxNotesInBar >= 6
-          ? isMobileWidth
-            ? 1
-            : 2
-          : showNoteNames
-          ? isMobileWidth
-            ? 1
-            : maxNotesInBar <= 3
-            ? Math.min(3, exercise.measures.length)
-            : Math.min(2, exercise.measures.length)
-          : hasDenseBars
-          ? isMobileWidth
-            ? 2
-            : Math.min(4, exercise.measures.length)
-          : isMobileWidth
-          ? Math.min(4, exercise.measures.length)
-          : exercise.measures.length <= 10
-          ? exercise.measures.length
-          : 8;
+      const measuresPerRow = showNoteNames
+        ? isMobileWidth || maxNotesInBar >= 6
+          ? 1
+          : Math.min(2, exercise.measures.length)
+        : maxNotesInBar >= 10
+        ? isMobileWidth
+          ? 1
+          : 2
+        : maxNotesInBar >= 6
+        ? isMobileWidth
+          ? 1
+          : 2
+        : hasDenseBars
+        ? isMobileWidth
+          ? 2
+          : Math.min(4, exercise.measures.length)
+        : isMobileWidth
+        ? Math.min(4, exercise.measures.length)
+        : exercise.measures.length <= 10
+        ? exercise.measures.length
+        : 8;
       const rows = Math.ceil(exercise.measures.length / measuresPerRow);
       const totalWidth = availableWidth;
       const leftMargin = isMobileWidth ? 4 : 8;
@@ -88,11 +97,12 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
       );
       const rowHeight = showNoteNames
         ? isMobileWidth
-          ? 132
-          : 128
+          ? 172
+          : 164
         : isMobileWidth
         ? 102
         : 98;
+      rowMetricsRef.current = { measuresPerRow, rowHeight };
       const totalHeight = rows * rowHeight + 20;
 
       const renderer = new Renderer(container, Renderer.Backends.SVG);
@@ -124,6 +134,8 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
         let x = leftMargin;
         const y = 24 + r * rowHeight;
         let prevBarTieOut: StaveNote | null = null;
+        const rowLabelItems: RowNoteLabelItem[] = [];
+        const compactLabels = isMobileWidth || maxNotesInBar >= 6;
 
         for (let mIdx = startIdx; mIdx < endIdx; mIdx++) {
           const measure = exercise.measures[mIdx];
@@ -190,14 +202,6 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
                 .setFont('Georgia', 14, 'bold')
                 .setVerticalJustification(Annotation.VerticalJustify.TOP);
               staveNote.addModifier(breath);
-            }
-
-            if (showNoteNames && n.label && !n.isRest) {
-              const labelFontSize = measure.notes.length >= 6 ? 8 : 9;
-              const labelAnn = new Annotation(n.label)
-                .setFont('Inter', labelFontSize, '500')
-                .setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
-              staveNote.addModifier(labelAnn);
             }
 
             if (
@@ -279,10 +283,7 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
             maintainStemDirections: true,
           });
 
-          const keySigOffset = hasKeySig ? 14 : 0;
-          const noteStartOffset = isFirstInRow
-            ? (isVeryFirst ? 68 : 44) + keySigOffset
-            : 10;
+          const noteStartOffset = Math.max(10, stave.getNoteStartX() - x);
           new Formatter()
             .joinVoices([voice])
             .format([voice], Math.max(24, width - noteStartOffset - 10));
@@ -291,6 +292,20 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
           beams.forEach((b) => b.setContext(context).draw());
           ties.forEach((t) => t.setContext(context).draw());
           tuplets.forEach((tp) => tp.setContext(context).draw());
+
+          if (showNoteNames) {
+            measure.notes.forEach((n, nIdx) => {
+              if (n.label && !n.isRest && vfNotes[nIdx]) {
+                const isThisActive =
+                  !!activeNote &&
+                  activeNote.measureIdx === mIdx &&
+                  activeNote.noteIdx === nIdx;
+                rowLabelItems.push(
+                  collectRowNoteLabel(vfNotes[nIdx], n.label, isThisActive, compactLabels)
+                );
+              }
+            });
+          }
 
           // Highlight around the active note/rest in app indigo color (#4f46e5)
           if (activeNote && activeNote.measureIdx === mIdx && svg) {
@@ -333,6 +348,10 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
 
           x += width;
         }
+
+        if (showNoteNames && svg) {
+          drawRowNoteLabels(svg, rowLabelItems, y, isMobileWidth, maxNotesInBar);
+        }
       }
     };
 
@@ -342,7 +361,36 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
     return () => observer.disconnect();
   }, [exercise, activeNote, showNoteNames, selectMode, onMeasureSelect]);
 
-  return <div ref={containerRef} className="w-full select-none" />;
+  useEffect(() => {
+    if (!autoScroll || !activeNote) {
+      lastScrolledRowRef.current = null;
+      return;
+    }
+
+    const { measuresPerRow, rowHeight } = rowMetricsRef.current;
+    const activeRow = Math.floor(activeNote.measureIdx / Math.max(1, measuresPerRow));
+    const anchor = activeRowAnchorRef.current;
+    if (!anchor) return;
+
+    anchor.style.top = `${24 + activeRow * rowHeight}px`;
+    anchor.style.height = `${rowHeight}px`;
+
+    const rowChanged = lastScrolledRowRef.current !== activeRow;
+    lastScrolledRowRef.current = activeRow;
+    scrollRowIntoSafeView(anchor, rowChanged);
+  }, [autoScroll, activeNote]);
+
+  return (
+    <div className="relative w-full select-none">
+      <div
+        ref={activeRowAnchorRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 w-full"
+        style={{ top: 0, height: 100 }}
+      />
+      <div ref={containerRef} className="w-full" />
+    </div>
+  );
 };
 
 interface FullLessonSheetProps {
@@ -363,7 +411,6 @@ interface FullLessonSheetProps {
 export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
   lessonId,
   instrumentId,
-  isPlaying,
   activeFullNote,
   showNoteNames,
   autoScroll,
@@ -371,16 +418,6 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
   onMeasureSelect,
 }) => {
   const lessonMeta = LESSONS.find((l) => l.id === lessonId) ?? LESSONS[0];
-  const activeRowRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (autoScroll && activeFullNote && activeRowRef.current) {
-      activeRowRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-    }
-  }, [autoScroll, isPlaying, activeFullNote]);
 
   // Exclude the trailing "Variação" step from the fixed book page
   const bookExercises = useMemo(() => {
@@ -399,7 +436,6 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
         return (
           <div
             key={stepInfo.step}
-            ref={isActiveExercise ? activeRowRef : undefined}
             className="relative px-0 sm:px-2 pt-1"
           >
             {/* Exercise number positioned cleanly above the staff */}
@@ -426,6 +462,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
                     : null
                 }
                 showNoteNames={showNoteNames}
+                autoScroll={autoScroll}
                 selectMode={selectMode}
                 onMeasureSelect={
                   onMeasureSelect

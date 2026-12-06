@@ -14,6 +14,12 @@ import {
   Voice,
 } from 'vexflow';
 import type { Exercise } from '../music/types';
+import {
+  collectRowNoteLabel,
+  drawRowNoteLabels,
+  scrollRowIntoSafeView,
+  type RowNoteLabelItem,
+} from './sheetLabelHelper';
 
 interface SheetMusicProps {
   exercise: Exercise;
@@ -53,15 +59,18 @@ const SystemRow: React.FC<SystemRowProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const rowWrapperRef = useRef<HTMLDivElement>(null);
+  const wasActiveRowRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (autoScroll && isActiveRow && rowWrapperRef.current) {
-      rowWrapperRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
+    if (!autoScroll || !isActiveRow || !rowWrapperRef.current) {
+      wasActiveRowRef.current = false;
+      return;
     }
-  }, [autoScroll, isActiveRow]);
+
+    const enteredNewRow = !wasActiveRowRef.current;
+    wasActiveRowRef.current = true;
+    scrollRowIntoSafeView(rowWrapperRef.current, enteredNewRow);
+  }, [autoScroll, isActiveRow, activeNote]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -81,7 +90,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
       const firstExtra = countInRow > 1 ? Math.min(64, Math.round(availableWidth * 0.09)) : 0;
       const baseWidth = (usableWidth - firstExtra) / countInRow;
       const totalWidth = availableWidth;
-      const totalHeight = showNoteNames ? 148 : 126;
+      const totalHeight = showNoteNames ? (isMobileWidth ? 180 : 172) : 126;
 
       const renderer = new Renderer(container, Renderer.Backends.SVG);
       renderer.resize(totalWidth, totalHeight);
@@ -106,6 +115,12 @@ const SystemRow: React.FC<SystemRowProps> = ({
       let x = leftMargin;
       const y = 26;
       let prevBarTieOut: StaveNote | null = null;
+      const rowLabelItems: RowNoteLabelItem[] = [];
+      const maxNotesInRow = Math.max(
+        1,
+        ...exercise.measures.slice(startIdx, endIdx).map((m) => m.notes.length)
+      );
+      const compactLabels = isMobileWidth || maxNotesInRow >= 6;
 
       for (let mIdx = startIdx; mIdx < endIdx; mIdx++) {
         const measure = exercise.measures[mIdx];
@@ -172,14 +187,6 @@ const SystemRow: React.FC<SystemRowProps> = ({
               .setFont('Georgia', 16, 'bold')
               .setVerticalJustification(Annotation.VerticalJustify.TOP);
             staveNote.addModifier(breath);
-          }
-
-          if (showNoteNames && n.label && !n.isRest) {
-            const labelFontSize = measure.notes.length >= 6 ? 8 : 10;
-            const labelAnn = new Annotation(n.label)
-              .setFont('Inter', labelFontSize, '600')
-              .setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
-            staveNote.addModifier(labelAnn);
           }
 
           if (
@@ -261,10 +268,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
           maintainStemDirections: true,
         });
 
-        const keySigExtra = exercise.keySignature !== 'C' ? 16 : 0;
-        const noteStartOffset = isFirstInRow
-          ? (isVeryFirst ? 82 : 52) + keySigExtra
-          : 12;
+        const noteStartOffset = Math.max(12, stave.getNoteStartX() - x);
         new Formatter()
           .joinVoices([voice])
           .format([voice], Math.max(40, width - noteStartOffset - 12));
@@ -273,6 +277,20 @@ const SystemRow: React.FC<SystemRowProps> = ({
         beams.forEach((b) => b.setContext(context).draw());
         ties.forEach((t) => t.setContext(context).draw());
         tuplets.forEach((tp) => tp.setContext(context).draw());
+
+        if (showNoteNames) {
+          measure.notes.forEach((n, nIdx) => {
+            if (n.label && !n.isRest && vfNotes[nIdx]) {
+              const isThisActive =
+                !!activeNote &&
+                activeNote.measureIdx === mIdx &&
+                activeNote.noteIdx === nIdx;
+              rowLabelItems.push(
+                collectRowNoteLabel(vfNotes[nIdx], n.label, isThisActive, compactLabels)
+              );
+            }
+          });
+        }
 
         // Highlight around the active note/rest in app indigo color (#4f46e5)
         if (activeNote && activeNote.measureIdx === mIdx && svg) {
@@ -315,6 +333,10 @@ const SystemRow: React.FC<SystemRowProps> = ({
 
         x += width;
       }
+
+      if (showNoteNames && svg) {
+        drawRowNoteLabels(svg, rowLabelItems, y, isMobileWidth, maxNotesInRow);
+      }
     };
 
     renderRow();
@@ -352,24 +374,21 @@ export const SheetMusic: React.FC<SheetMusicProps> = ({
     1,
     ...exercise.measures.map((m) => m.notes.length)
   );
-  const measuresPerRow =
-    maxNotesInBar >= 10
-      ? isMobile
-        ? 1
-        : showNoteNames
-        ? 1
-        : 2
-      : maxNotesInBar >= 6
-      ? isMobile
-        ? 1
-        : 2
-      : showNoteNames
-      ? isMobile
-        ? 1
-        : 2
-      : isMobile
-      ? 2
-      : 4;
+  const measuresPerRow = showNoteNames
+    ? isMobile || maxNotesInBar >= 6
+      ? 1
+      : Math.min(2, exercise.measures.length)
+    : maxNotesInBar >= 10
+    ? isMobile
+      ? 1
+      : 2
+    : maxNotesInBar >= 6
+    ? isMobile
+      ? 1
+      : 2
+    : isMobile
+    ? 2
+    : 4;
   const rows = Math.ceil(exercise.measures.length / measuresPerRow);
 
   return (
