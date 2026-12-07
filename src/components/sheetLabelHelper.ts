@@ -96,21 +96,35 @@ export function drawRowNoteLabels(
   }
 }
 
+let lastAutoScrollAt = 0;
+
 /**
- * Smoothly scrolls `el` into the comfortable viewport zone (above the fixed
- * bottom playback bar and below the top header) when `force` is true or when
- * the element is outside the visible safe area.
+ * Smoothly scrolls `el` into the upper-middle reading zone (~26% from top,
+ * clear of the sticky header and fixed bottom playback bar) so the musician
+ * can see the active line and read upcoming measures below it.
  */
 export function scrollRowIntoSafeView(el: HTMLElement, force = false): void {
   const rect = el.getBoundingClientRect();
-  const topSafe = 72;
-  const bottomSafe = window.innerHeight - 160;
+  const topSafe = 84;
+  const bottomSafe = window.innerHeight - 170;
   const isOutOfView = rect.top < topSafe || rect.bottom > bottomSafe;
 
-  if (force || isOutOfView) {
-    el.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-    });
-  }
+  if (!force && !isOutOfView) return;
+
+  const now = Date.now();
+  if (!force && now - lastAutoScrollAt < 650) return;
+
+  // Target ~26% from the top (or at least 92px below sticky header)
+  const desiredTopInViewport = Math.max(92, Math.round(window.innerHeight * 0.26));
+  const delta = rect.top - desiredTopInViewport;
+
+  // Skip tiny micro-scrolls (< 24px) to keep reading steady
+  if (Math.abs(delta) < 24 && !isOutOfView) return;
+
+  lastAutoScrollAt = now;
+  const targetScrollY = Math.max(0, window.scrollY + delta);
+  window.scrollTo({
+    top: targetScrollY,
+    behavior: 'smooth',
+  });
 }

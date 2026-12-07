@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   Eye,
   FileMusic,
   Flame,
@@ -47,6 +48,7 @@ export function App() {
   const [playAudioNotes] = useState<boolean>(true);
   const [countIn] = useState<boolean>(true);
   const [showNoteNames, setShowNoteNames] = useState<boolean>(false);
+  const [selectMeasureMode, setSelectMeasureMode] = useState<boolean>(false);
   const [autoScroll] = useState<boolean>(true);
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -286,6 +288,48 @@ export function App() {
     }
     startPlaybackAt(currentBeat);
   }, [isPlaying, stopAudio, startPlaybackAt, currentBeat]);
+
+  const toggleSelectMeasureMode = useCallback(() => {
+    const next = !selectMeasureMode;
+    if (next && isPlaying) {
+      stopAudio();
+    }
+    setSelectMeasureMode(next);
+  }, [selectMeasureMode, isPlaying, stopAudio]);
+
+  const handleSelectSingleMeasure = useCallback(
+    (measureIdx: number) => {
+      let targetBeat = 0;
+      for (let i = 0; i < measureIdx && i < exercise.measures.length; i++) {
+        for (const n of exercise.measures[i].notes) {
+          targetBeat += n.beats;
+        }
+      }
+      setSelectMeasureMode(false);
+      startPlaybackAt(targetBeat);
+    },
+    [exercise, startPlaybackAt]
+  );
+
+  const handleSelectFullMeasure = useCallback(
+    (exerciseIdx: number, measureIdx: number) => {
+      let targetBeat = 0;
+      for (let ex = 0; ex < exerciseIdx && ex < bookExercises.length; ex++) {
+        targetBeat += bookExercises[ex].totalBeats;
+      }
+      const targetEx = bookExercises[exerciseIdx];
+      if (targetEx) {
+        for (let i = 0; i < measureIdx && i < targetEx.measures.length; i++) {
+          for (const n of targetEx.measures[i].notes) {
+            targetBeat += n.beats;
+          }
+        }
+      }
+      setSelectMeasureMode(false);
+      startPlaybackAt(targetBeat);
+    },
+    [bookExercises, startPlaybackAt]
+  );
 
   const currentItemKey = fullPageView
     ? `full-${lessonId}`
@@ -567,8 +611,8 @@ export function App() {
       {/* VIEW 2: FOLHA INTEIRA DA PARTITURA */}
       {view === 'sheet' && (
         <main className="flex-1 max-w-5xl w-full mx-auto px-0 sm:px-6 py-2 sm:py-5 pb-36 sm:pb-32 space-y-2.5">
-          {/* Top action above sheet: Metrônomo + Notas */}
-          <div className="no-print max-w-[820px] mx-auto w-full px-3 sm:px-0 flex justify-end gap-2">
+          {/* Top action above sheet: Metrônomo + Notas + Compasso + Concluir */}
+          <div className="no-print max-w-[820px] mx-auto w-full px-3 sm:px-0 flex flex-wrap justify-end gap-2">
             <button
               onClick={() => setMetronomeEnabled((v) => !v)}
               title={metronomeEnabled ? 'Mutar metrônomo' : 'Ativar metrônomo'}
@@ -599,6 +643,19 @@ export function App() {
             </button>
 
             <button
+              onClick={toggleSelectMeasureMode}
+              title="Escolha o compasso de onde quer começar"
+              className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                selectMeasureMode
+                  ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm'
+                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              <span>{selectMeasureMode ? 'Toque no compasso' : 'Compasso'}</span>
+            </button>
+
+            <button
               onClick={handleMarkDone}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                 markedDone
@@ -613,10 +670,20 @@ export function App() {
 
           {/* Full Sheet Paper */}
           <div
-            onClick={handleTogglePlay}
-            title={isPlaying ? 'Toque na partitura para parar' : 'Toque na partitura para tocar'}
+            onClick={selectMeasureMode ? undefined : handleTogglePlay}
+            title={
+              selectMeasureMode
+                ? 'Toque no compasso de onde deseja começar'
+                : isPlaying
+                ? 'Toque na partitura para parar'
+                : 'Toque na partitura para tocar'
+            }
             className={`print-sheet max-w-[820px] mx-auto w-full bg-[#fcfbf7] text-slate-900 rounded-none sm:rounded-2xl border-y sm:border border-slate-200/90 shadow-2xl px-1.5 py-4 sm:p-10 flex flex-col justify-between min-h-[85vh] sm:min-h-[960px] transition-shadow cursor-pointer ${
-              isPlaying ? 'ring-2 ring-indigo-500/30' : ''
+              selectMeasureMode
+                ? 'ring-2 ring-amber-400/70'
+                : isPlaying
+                ? 'ring-2 ring-indigo-500/30'
+                : ''
             }`}
           >
             <div>
@@ -648,6 +715,8 @@ export function App() {
                   activeFullNote={activeFullNote}
                   showNoteNames={showNoteNames}
                   autoScroll={autoScroll}
+                  selectMode={selectMeasureMode}
+                  onMeasureSelect={handleSelectFullMeasure}
                 />
               ) : (
                 <SheetMusic
@@ -655,6 +724,8 @@ export function App() {
                   activeNote={activeNote}
                   showNoteNames={showNoteNames}
                   autoScroll={autoScroll}
+                  selectMode={selectMeasureMode}
+                  onMeasureSelect={handleSelectSingleMeasure}
                 />
               )}
             </div>
@@ -804,26 +875,43 @@ export function App() {
                 </div>
               </div>
 
-              <button
-                onClick={handleTogglePlay}
-                className={`flex-1 sm:flex-none sm:min-w-[160px] h-11 flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl font-semibold text-sm transition-all cursor-pointer shadow-md ${
-                  isPlaying
-                    ? 'bg-rose-600 hover:bg-rose-500 active:bg-rose-500 text-white'
-                    : 'bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-500 text-white'
-                }`}
-              >
-                {isPlaying ? (
-                  <>
-                    <Square className="w-4 h-4 fill-current" />
-                    <span>Parar</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>Tocar</span>
-                  </>
-                )}
-              </button>
+              <div className="flex-1 sm:flex-none flex flex-col gap-1.5">
+                <button
+                  onClick={handleTogglePlay}
+                  className={`w-full sm:min-w-[160px] h-11 flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl font-semibold text-sm transition-all cursor-pointer shadow-md ${
+                    isPlaying
+                      ? 'bg-rose-600 hover:bg-rose-500 active:bg-rose-500 text-white'
+                      : 'bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-500 text-white'
+                  }`}
+                >
+                  {isPlaying ? (
+                    <>
+                      <Square className="w-4 h-4 fill-current" />
+                      <span>Parar</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>Tocar</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  onClick={toggleSelectMeasureMode}
+                  title="Escolha o compasso de onde quer começar"
+                  className={`sm:hidden w-full h-8 flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                    selectMeasureMode
+                      ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm'
+                      : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 active:bg-slate-600'
+                  }`}
+                >
+                  <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {selectMeasureMode ? 'Toque no compasso' : 'Compasso'}
+                  </span>
+                </button>
+              </div>
               </div>
             </div>
           </div>

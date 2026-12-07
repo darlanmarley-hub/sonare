@@ -58,6 +58,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
   onMeasureSelect,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const rowWrapperRef = useRef<HTMLDivElement>(null);
   const wasActiveRowRef = useRef<boolean>(false);
 
@@ -78,6 +79,9 @@ const SystemRow: React.FC<SystemRowProps> = ({
 
     const renderRow = () => {
       container.innerHTML = '';
+      if (overlayRef.current) {
+        overlayRef.current.innerHTML = '';
+      }
 
       const startIdx = rowIndex * measuresPerRow;
       const endIdx = Math.min(exercise.measures.length, startIdx + measuresPerRow);
@@ -312,23 +316,28 @@ const SystemRow: React.FC<SystemRowProps> = ({
           }
         }
 
-        if (selectMode && onMeasureSelect && svg) {
-          const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-          hit.setAttribute('x', String(x));
-          hit.setAttribute('y', String(y - 6));
-          hit.setAttribute('width', String(width));
-          hit.setAttribute('height', '96');
-          hit.setAttribute('rx', '6');
-          hit.setAttribute('fill', 'rgba(99, 102, 241, 0.08)');
-          hit.setAttribute('stroke', 'rgba(99, 102, 241, 0.5)');
-          hit.setAttribute('stroke-width', '1.5');
-          hit.setAttribute('stroke-dasharray', '4 3');
-          hit.style.cursor = 'pointer';
-          hit.addEventListener('click', (e) => {
+        if (selectMode && onMeasureSelect && overlayRef.current) {
+          const boxTop = Math.max(0, y - 6);
+          const boxHeight = 96;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.style.position = 'absolute';
+          btn.style.left = `${(x / totalWidth) * 100}%`;
+          btn.style.top = `${(boxTop / totalHeight) * 100}%`;
+          btn.style.width = `${(width / totalWidth) * 100}%`;
+          btn.style.height = `${(boxHeight / totalHeight) * 100}%`;
+          btn.className =
+            'pointer-events-auto rounded-md border-[1.5px] border-dashed border-indigo-500/60 bg-indigo-500/10 hover:bg-indigo-500/20 active:bg-indigo-500/25 cursor-pointer flex items-start justify-start p-1 transition-colors';
+          btn.title = `Tocar a partir do compasso ${mIdx + 1}`;
+          const badge = document.createElement('span');
+          badge.className = 'text-[9px] font-bold text-indigo-700 leading-none select-none';
+          badge.textContent = `C.${mIdx + 1}`;
+          btn.appendChild(badge);
+          btn.addEventListener('click', (e) => {
             e.stopPropagation();
             onMeasureSelect(mIdx);
           });
-          svg.appendChild(hit);
+          overlayRef.current.appendChild(btn);
         }
 
         x += width;
@@ -346,8 +355,12 @@ const SystemRow: React.FC<SystemRowProps> = ({
   }, [exercise, rowIndex, measuresPerRow, activeNote, showNoteNames, selectMode, onMeasureSelect]);
 
   return (
-    <div ref={rowWrapperRef}>
+    <div ref={rowWrapperRef} className="relative">
       <div ref={containerRef} className="w-full select-none" />
+      <div
+        ref={overlayRef}
+        className="pointer-events-none absolute inset-0 z-20"
+      />
     </div>
   );
 };
