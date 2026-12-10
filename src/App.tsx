@@ -177,6 +177,10 @@ export function App() {
     const detector = new PitchDetector();
     try {
       await detector.start();
+      // Only keep the mic open while playback is active
+      if (!isPlaying) {
+        detector.stop();
+      }
       pitchDetectorRef.current = detector;
       setPracticeMode(true);
       setWrongNoteKeys(new Set());
@@ -187,7 +191,7 @@ export function App() {
       setMicError('Não foi possível acessar o microfone. Verifique a permissão do navegador.');
       setPracticeMode(false);
     }
-  }, [practiceMode]);
+  }, [practiceMode, isPlaying]);
 
   useEffect(() => {
     if (skipNextStopRef.current) {
@@ -221,12 +225,21 @@ export function App() {
   useEffect(() => {
     if (!practiceMode || !isPlaying) {
       wrongStreakRef.current = 0;
+      pitchDetectorRef.current?.stop();
       return;
     }
 
+    const detector = pitchDetectorRef.current ?? new PitchDetector();
+    pitchDetectorRef.current = detector;
+    if (!detector.isRunning()) {
+      void detector.start().catch(() => {
+        setMicError('Não foi possível acessar o microfone. Verifique a permissão do navegador.');
+        setPracticeMode(false);
+      });
+    }
+
     const timer = window.setInterval(() => {
-      const detector = pitchDetectorRef.current;
-      if (!detector) return;
+      if (!detector.isRunning()) return;
 
       let noteObj:
         | { isRest?: boolean; concertMidi: number; label?: string }
@@ -726,7 +739,7 @@ export function App() {
       {view === 'sheet' && (
         <main className="flex-1 max-w-5xl w-full mx-auto px-0 sm:px-6 py-2 sm:py-5 pb-36 sm:pb-32 space-y-2.5">
           {/* Top action above sheet: Prática Real + Metrônomo + Notas + Compasso + Concluir */}
-          <div className="no-print max-w-[820px] mx-auto w-full px-3 sm:px-0 flex flex-wrap justify-end gap-2">
+          <div className="no-print max-w-[820px] mx-auto w-full px-2 sm:px-0 flex flex-nowrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2">
             <button
               onClick={() => void togglePracticeMode()}
               title={
@@ -734,71 +747,72 @@ export function App() {
                   ? 'Desativar Prática Real (microfone)'
                   : 'Ativar Prática Real: muta as notas e verifica pelo microfone'
               }
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 practiceMode
-                  ? 'bg-rose-600 border-rose-500 text-white shadow-sm'
+                  ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm'
                   : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
               }`}
             >
               {practiceMode ? (
-                <Mic className="w-3.5 h-3.5 animate-pulse" />
+                <Mic className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <MicOff className="w-3.5 h-3.5" />
+                <MicOff className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>Prática Real</span>
+              <span className="sm:hidden">Prática</span>
+              <span className="hidden sm:inline">Prática Real</span>
             </button>
 
             <button
               onClick={() => setMetronomeEnabled((v) => !v)}
               title={metronomeEnabled ? 'Mutar metrônomo' : 'Ativar metrônomo'}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 metronomeEnabled
                   ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm'
                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:bg-slate-800'
               }`}
             >
               {metronomeEnabled ? (
-                <Volume2 className="w-3.5 h-3.5" />
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <VolumeX className="w-3.5 h-3.5" />
+                <VolumeX className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>Metrônomo</span>
+              <span>{metronomeEnabled ? 'BPM' : 'BPM off'}</span>
             </button>
 
             <button
               onClick={() => setShowNoteNames((v) => !v)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 showNoteNames
                   ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm'
                   : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
               }`}
             >
-              <Eye className="w-3.5 h-3.5" />
+              <Eye className="w-3.5 h-3.5 shrink-0" />
               <span>Notas</span>
             </button>
 
             <button
               onClick={toggleSelectMeasureMode}
               title="Escolha o compasso de onde quer começar"
-              className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 selectMeasureMode
                   ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm'
                   : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
               }`}
             >
-              <Crosshair className="w-3.5 h-3.5" />
+              <Crosshair className="w-3.5 h-3.5 shrink-0" />
               <span>{selectMeasureMode ? 'Toque no compasso' : 'Compasso'}</span>
             </button>
 
             <button
               onClick={handleMarkDone}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 markedDone
                   ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm'
                   : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
               }`}
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>{markedDone ? 'Praticado!' : 'Concluir'}</span>
             </button>
           </div>
@@ -817,9 +831,9 @@ export function App() {
                 </div>
               ) : (
                 <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/60 px-3 py-1.5 text-xs text-indigo-200 flex items-center gap-2">
-                  <Mic className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <Mic className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                   <span>
-                    Prática Real ativa: som das notas mutado. Toque de frente para o dispositivo.
+                    Prática Real ativa: som das notas mutado • análise ao vivo sem gravação.
                   </span>
                 </div>
               )}
