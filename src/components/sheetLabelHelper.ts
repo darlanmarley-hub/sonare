@@ -4,6 +4,7 @@ export interface RowNoteLabelItem {
   x: number;
   text: string;
   isActive: boolean;
+  isWrong?: boolean;
   bottomY: number;
 }
 
@@ -22,7 +23,8 @@ export function collectRowNoteLabel(
   vfNote: StaveNote,
   label: string,
   isActive: boolean,
-  compact: boolean
+  compact: boolean,
+  isWrong = false
 ): RowNoteLabelItem {
   const headX = vfNote.getNoteHeadBeginX();
   const x = Number.isFinite(headX) ? headX + 5 : vfNote.getAbsoluteX() + 6;
@@ -36,6 +38,7 @@ export function collectRowNoteLabel(
     x,
     text: formatNoteLabel(label, compact),
     isActive,
+    isWrong,
     bottomY,
   };
 }
@@ -89,7 +92,10 @@ export function drawRowNoteLabels(
     textEl.setAttribute('font-size', String(fontSize));
     textEl.setAttribute('font-weight', 'normal');
     textEl.setAttribute('stroke', 'none');
-    textEl.setAttribute('fill', item.isActive ? '#4f46e5' : '#64748b');
+    textEl.setAttribute(
+      'fill',
+      item.isWrong ? '#ef4444' : item.isActive ? '#4f46e5' : '#64748b'
+    );
     textEl.style.fontWeight = '400';
     textEl.textContent = item.text;
     svg.appendChild(textEl);

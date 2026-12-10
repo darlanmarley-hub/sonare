@@ -11,14 +11,16 @@ import {
   Folder,
   FolderOpen,
   Home,
+  Mic,
+  MicOff,
   Play,
   Printer,
   Sparkles,
   Square,
   Volume2,
   VolumeX,
-  Wind,
 } from 'lucide-react';
+import { midiToPtName, PitchDetector } from './audio/pitchDetector';
 import { soundEngine } from './audio/soundEngine';
 import { FullLessonSheet } from './components/FullLessonSheet';
 import { SheetMusic } from './components/SheetMusic';
@@ -45,7 +47,17 @@ export function App() {
 
   const [bpm, setBpm] = useState<number>(72);
   const [metronomeEnabled, setMetronomeEnabled] = useState<boolean>(true);
-  const [playAudioNotes] = useState<boolean>(true);
+  const [practiceMode, setPracticeMode] = useState<boolean>(false);
+  const playAudioNotes = !practiceMode;
+  const [micError, setMicError] = useState<string | null>(null);
+  const [wrongNoteKeys, setWrongNoteKeys] = useState<Set<string>>(() => new Set());
+  const [wrongFeedback, setWrongFeedback] = useState<{
+    expected: string;
+    heard: string;
+  } | null>(null);
+  const pitchDetectorRef = useRef<PitchDetector | null>(null);
+  const noteStartAtRef = useRef<number>(0);
+  const wrongStreakRef = useRef<number>(0);
   const [countIn] = useState<boolean>(true);
   const [showNoteNames, setShowNoteNames] = useState<boolean>(false);
   const [selectMeasureMode, setSelectMeasureMode] = useState<boolean>(false);
@@ -146,7 +158,36 @@ export function App() {
     setIsPlaying(false);
     setActiveNote(null);
     setActiveFullNote(null);
+    setWrongFeedback(null);
+    wrongStreakRef.current = 0;
   }, []);
+
+  const togglePracticeMode = useCallback(async () => {
+    if (practiceMode) {
+      pitchDetectorRef.current?.stop();
+      pitchDetectorRef.current = null;
+      setPracticeMode(false);
+      setMicError(null);
+      setWrongFeedback(null);
+      wrongStreakRef.current = 0;
+      return;
+    }
+
+    setMicError(null);
+    const detector = new PitchDetector();
+    try {
+      await detector.start();
+      pitchDetectorRef.current = detector;
+      setPracticeMode(true);
+      setWrongNoteKeys(new Set());
+      setWrongFeedback(null);
+      wrongStreakRef.current = 0;
+    } catch {
+      detector.stop();
+      setMicError('Não foi possível acessar o microfone. Verifique a permissão do navegador.');
+      setPracticeMode(false);
+    }
+  }, [practiceMode]);
 
   useEffect(() => {
     if (skipNextStopRef.current) {
@@ -155,6 +196,7 @@ export function App() {
     }
     stopAudio();
     setCurrentBeat(0);
+    setWrongNoteKeys(new Set());
     setBpm(exercise.recommendedBpm);
     if (droneOn) {
       soundEngine.startDrone(exercise.tonicConcertMidi);
@@ -166,8 +208,75 @@ export function App() {
       stopBpmHold();
       soundEngine.stopPlayback();
       soundEngine.stopDrone();
+      pitchDetectorRef.current?.stop();
+      pitchDetectorRef.current = null;
     };
   }, [stopBpmHold]);
+
+  useEffect(() => {
+    noteStartAtRef.current = Date.now();
+    wrongStreakRef.current = 0;
+  }, [activeNote, activeFullNote]);
+
+  useEffect(() => {
+    if (!practiceMode || !isPlaying) {
+      wrongStreakRef.current = 0;
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      const detector = pitchDetectorRef.current;
+      if (!detector) return;
+
+      let noteObj:
+        | { isRest?: boolean; concertMidi: number; label?: string }
+        | undefined;
+      let noteKey = '';
+
+      if (fullPageView && activeFullNote) {
+        const ex = bookExercises[activeFullNote.exerciseIdx];
+        noteObj =
+          ex?.measures[activeFullNote.measureIdx]?.notes[activeFullNote.noteIdx];
+        noteKey = `${activeFullNote.exerciseIdx}-${activeFullNote.measureIdx}-${activeFullNote.noteIdx}`;
+      } else if (!fullPageView && activeNote) {
+        noteObj = exercise.measures[activeNote.measureIdx]?.notes[activeNote.noteIdx];
+        noteKey = `${activeNote.measureIdx}-${activeNote.noteIdx}`;
+      }
+
+      if (!noteObj || noteObj.isRest || noteObj.concertMidi <= 0) {
+        wrongStreakRef.current = 0;
+        return;
+      }
+
+      // Grace period for tongue attack / note transition
+      if (Date.now() - noteStartAtRef.current < 120) return;
+
+      const reading = detector.detect();
+      if (!reading) return;
+
+      const semitoneDiff = Math.abs(reading.midiFloat - noteObj.concertMidi);
+      if (semitoneDiff > 0.65) {
+        wrongStreakRef.current += 1;
+        if (wrongStreakRef.current >= 2) {
+          setWrongNoteKeys((prev) => {
+            if (prev.has(noteKey)) return prev;
+            const next = new Set(prev);
+            next.add(noteKey);
+            return next;
+          });
+          setWrongFeedback({
+            expected: noteObj.label ?? midiToPtName(noteObj.concertMidi),
+            heard: midiToPtName(reading.midi),
+          });
+        }
+      } else {
+        wrongStreakRef.current = 0;
+        setWrongFeedback(null);
+      }
+    }, 55);
+
+    return () => window.clearInterval(timer);
+  }, [practiceMode, isPlaying, fullPageView, activeFullNote, activeNote, bookExercises, exercise]);
 
   const handleInstrumentChange = (id: InstrumentId) => {
     setInstrumentId(id);
@@ -223,6 +332,9 @@ export function App() {
       setIsPlaying(true);
       setActiveNote(null);
       setActiveFullNote(null);
+      setWrongNoteKeys(new Set());
+      setWrongFeedback(null);
+      wrongStreakRef.current = 0;
 
       if (fullPageView) {
         soundEngine.startSequencePlayback(
@@ -428,9 +540,11 @@ export function App() {
             }}
             className="flex items-center gap-3 cursor-pointer"
           >
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-600/25">
-              <Wind className="w-5 h-5 text-white" />
-            </div>
+            <img
+              src="/pwa-192x192.png"
+              alt="Sonare"
+              className="w-9 h-9 rounded-xl object-cover shadow-lg shadow-indigo-600/25 shrink-0"
+            />
             <div>
               <h1 className="text-base font-bold tracking-tight text-white leading-none">
                 Sonare
@@ -611,8 +725,29 @@ export function App() {
       {/* VIEW 2: FOLHA INTEIRA DA PARTITURA */}
       {view === 'sheet' && (
         <main className="flex-1 max-w-5xl w-full mx-auto px-0 sm:px-6 py-2 sm:py-5 pb-36 sm:pb-32 space-y-2.5">
-          {/* Top action above sheet: Metrônomo + Notas + Compasso + Concluir */}
+          {/* Top action above sheet: Prática Real + Metrônomo + Notas + Compasso + Concluir */}
           <div className="no-print max-w-[820px] mx-auto w-full px-3 sm:px-0 flex flex-wrap justify-end gap-2">
+            <button
+              onClick={() => void togglePracticeMode()}
+              title={
+                practiceMode
+                  ? 'Desativar Prática Real (microfone)'
+                  : 'Ativar Prática Real: muta as notas e verifica pelo microfone'
+              }
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                practiceMode
+                  ? 'bg-rose-600 border-rose-500 text-white shadow-sm'
+                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              {practiceMode ? (
+                <Mic className="w-3.5 h-3.5 animate-pulse" />
+              ) : (
+                <MicOff className="w-3.5 h-3.5" />
+              )}
+              <span>Prática Real</span>
+            </button>
+
             <button
               onClick={() => setMetronomeEnabled((v) => !v)}
               title={metronomeEnabled ? 'Mutar metrônomo' : 'Ativar metrônomo'}
@@ -668,6 +803,29 @@ export function App() {
             </button>
           </div>
 
+          {(micError || practiceMode) && (
+            <div className="no-print max-w-[820px] mx-auto w-full px-3 sm:px-0">
+              {micError ? (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-950/70 px-3 py-2 text-xs font-medium text-rose-200">
+                  {micError}
+                </div>
+              ) : isPlaying && wrongFeedback ? (
+                <div className="rounded-xl border border-rose-500 bg-rose-600 px-3 py-2 text-xs font-semibold text-white flex items-center justify-between gap-2 shadow-md">
+                  <span>
+                    Nota errada! Esperado: {wrongFeedback.expected} • Ouvido: {wrongFeedback.heard}
+                  </span>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/60 px-3 py-1.5 text-xs text-indigo-200 flex items-center gap-2">
+                  <Mic className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span>
+                    Prática Real ativa: som das notas mutado. Toque de frente para o dispositivo.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Full Sheet Paper */}
           <div
             onClick={selectMeasureMode ? undefined : handleTogglePlay}
@@ -713,6 +871,7 @@ export function App() {
                   instrumentId={instrumentId}
                   isPlaying={isPlaying}
                   activeFullNote={activeFullNote}
+                  wrongNoteKeys={wrongNoteKeys}
                   showNoteNames={showNoteNames}
                   autoScroll={autoScroll}
                   selectMode={selectMeasureMode}
@@ -722,6 +881,7 @@ export function App() {
                 <SheetMusic
                   exercise={exercise}
                   activeNote={activeNote}
+                  wrongNoteKeys={wrongNoteKeys}
                   showNoteNames={showNoteNames}
                   autoScroll={autoScroll}
                   selectMode={selectMeasureMode}

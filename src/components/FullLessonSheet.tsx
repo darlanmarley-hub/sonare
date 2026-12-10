@@ -25,6 +25,7 @@ import {
 interface SingleLineSheetProps {
   exercise: Exercise;
   activeNote: { measureIdx: number; noteIdx: number } | null;
+  wrongNoteKeys?: Set<string>;
   showNoteNames: boolean;
   autoScroll: boolean;
   selectMode?: boolean;
@@ -34,6 +35,7 @@ interface SingleLineSheetProps {
 const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
   exercise,
   activeNote,
+  wrongNoteKeys,
   showNoteNames,
   autoScroll,
   selectMode,
@@ -208,11 +210,18 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
               staveNote.addModifier(breath);
             }
 
-            if (
-              activeNote &&
+            const isThisWrong = wrongNoteKeys?.has(`${mIdx}-${nIdx}`) ?? false;
+            const isThisActive =
+              !!activeNote &&
               activeNote.measureIdx === mIdx &&
-              activeNote.noteIdx === nIdx
-            ) {
+              activeNote.noteIdx === nIdx;
+
+            if (isThisWrong) {
+              staveNote.setStyle({
+                fillStyle: '#ef4444',
+                strokeStyle: '#ef4444',
+              });
+            } else if (isThisActive) {
               staveNote.setStyle({
                 fillStyle: '#4f46e5',
                 strokeStyle: '#4f46e5',
@@ -304,8 +313,15 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
                   !!activeNote &&
                   activeNote.measureIdx === mIdx &&
                   activeNote.noteIdx === nIdx;
+                const isThisWrong = wrongNoteKeys?.has(`${mIdx}-${nIdx}`) ?? false;
                 rowLabelItems.push(
-                  collectRowNoteLabel(vfNotes[nIdx], n.label, isThisActive, compactLabels)
+                  collectRowNoteLabel(
+                    vfNotes[nIdx],
+                    n.label,
+                    isThisActive,
+                    compactLabels,
+                    isThisWrong
+                  )
                 );
               }
             });
@@ -320,12 +336,14 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
               const cy = activeData?.isRest || ys.length === 0 ? y + 34 : ys[0];
               const cx = activeVfNote.getAbsoluteX() + Math.max(8, activeVfNote.getWidth() / 2);
 
+              const activeKey = `${mIdx}-${activeNote.noteIdx}`;
+              const isWrongActive = wrongNoteKeys?.has(activeKey) ?? false;
               const halo = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
               halo.setAttribute('cx', String(cx));
               halo.setAttribute('cy', String(cy));
               halo.setAttribute('r', '15');
               halo.setAttribute('fill', 'none');
-              halo.setAttribute('stroke', '#4f46e5');
+              halo.setAttribute('stroke', isWrongActive ? '#ef4444' : '#4f46e5');
               halo.setAttribute('stroke-width', '2');
               svg.insertBefore(halo, svg.firstChild);
             }
@@ -368,7 +386,7 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
     const observer = new ResizeObserver(() => renderSheet());
     observer.observe(container);
     return () => observer.disconnect();
-  }, [exercise, activeNote, showNoteNames, selectMode, onMeasureSelect]);
+  }, [exercise, activeNote, wrongNoteKeys, showNoteNames, selectMode, onMeasureSelect]);
 
   useEffect(() => {
     if (!autoScroll || !activeNote) {
@@ -415,6 +433,7 @@ interface FullLessonSheetProps {
     measureIdx: number;
     noteIdx: number;
   } | null;
+  wrongNoteKeys?: Set<string>;
   showNoteNames: boolean;
   autoScroll: boolean;
   selectMode?: boolean;
@@ -425,6 +444,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
   lessonId,
   instrumentId,
   activeFullNote,
+  wrongNoteKeys,
   showNoteNames,
   autoScroll,
   selectMode = false,
@@ -441,10 +461,30 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
     }));
   }, [lessonId, instrumentId, lessonMeta]);
 
+  const wrongByExercise = useMemo(() => {
+    const map = new Map<number, Set<string>>();
+    if (!wrongNoteKeys || wrongNoteKeys.size === 0) return map;
+    wrongNoteKeys.forEach((k) => {
+      const dash = k.indexOf('-');
+      if (dash === -1) return;
+      const exIdx = Number(k.slice(0, dash));
+      const rest = k.slice(dash + 1);
+      if (!Number.isFinite(exIdx)) return;
+      let set = map.get(exIdx);
+      if (!set) {
+        set = new Set<string>();
+        map.set(exIdx, set);
+      }
+      set.add(rest);
+    });
+    return map;
+  }, [wrongNoteKeys]);
+
   return (
     <div className={showNoteNames ? 'space-y-5' : 'space-y-3'}>
       {bookExercises.map(({ stepInfo, exercise }, exIdx) => {
         const isActiveExercise = activeFullNote?.exerciseIdx === exIdx;
+        const exWrongKeys = wrongByExercise.get(exIdx);
 
         return (
           <div
@@ -474,6 +514,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
                       }
                     : null
                 }
+                wrongNoteKeys={exWrongKeys}
                 showNoteNames={showNoteNames}
                 autoScroll={autoScroll}
                 selectMode={selectMode}

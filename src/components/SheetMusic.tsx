@@ -24,6 +24,7 @@ import {
 interface SheetMusicProps {
   exercise: Exercise;
   activeNote: { measureIdx: number; noteIdx: number } | null;
+  wrongNoteKeys?: Set<string>;
   showNoteNames: boolean;
   autoScroll?: boolean;
   selectMode?: boolean;
@@ -39,6 +40,7 @@ interface SystemRowProps {
   rowIndex: number;
   measuresPerRow: number;
   activeNote: { measureIdx: number; noteIdx: number } | null;
+  wrongNoteKeys?: Set<string>;
   showNoteNames: boolean;
   isActiveRow: boolean;
   autoScroll: boolean;
@@ -51,6 +53,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
   rowIndex,
   measuresPerRow,
   activeNote,
+  wrongNoteKeys,
   showNoteNames,
   isActiveRow,
   autoScroll,
@@ -193,11 +196,18 @@ const SystemRow: React.FC<SystemRowProps> = ({
             staveNote.addModifier(breath);
           }
 
-          if (
-            activeNote &&
+          const isThisWrong = wrongNoteKeys?.has(`${mIdx}-${nIdx}`) ?? false;
+          const isThisActive =
+            !!activeNote &&
             activeNote.measureIdx === mIdx &&
-            activeNote.noteIdx === nIdx
-          ) {
+            activeNote.noteIdx === nIdx;
+
+          if (isThisWrong) {
+            staveNote.setStyle({
+              fillStyle: '#ef4444',
+              strokeStyle: '#ef4444',
+            });
+          } else if (isThisActive) {
             staveNote.setStyle({
               fillStyle: '#4f46e5',
               strokeStyle: '#4f46e5',
@@ -289,8 +299,15 @@ const SystemRow: React.FC<SystemRowProps> = ({
                 !!activeNote &&
                 activeNote.measureIdx === mIdx &&
                 activeNote.noteIdx === nIdx;
+              const isThisWrong = wrongNoteKeys?.has(`${mIdx}-${nIdx}`) ?? false;
               rowLabelItems.push(
-                collectRowNoteLabel(vfNotes[nIdx], n.label, isThisActive, compactLabels)
+                collectRowNoteLabel(
+                  vfNotes[nIdx],
+                  n.label,
+                  isThisActive,
+                  compactLabels,
+                  isThisWrong
+                )
               );
             }
           });
@@ -305,12 +322,13 @@ const SystemRow: React.FC<SystemRowProps> = ({
             const cy = activeData?.isRest || ys.length === 0 ? y + 34 : ys[0];
             const cx = activeVfNote.getAbsoluteX() + Math.max(8, activeVfNote.getWidth() / 2);
 
+            const isWrongActive = wrongNoteKeys?.has(`${mIdx}-${activeNote.noteIdx}`) ?? false;
             const halo = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
             halo.setAttribute('cx', String(cx));
             halo.setAttribute('cy', String(cy));
             halo.setAttribute('r', '16');
             halo.setAttribute('fill', 'none');
-            halo.setAttribute('stroke', '#4f46e5');
+            halo.setAttribute('stroke', isWrongActive ? '#ef4444' : '#4f46e5');
             halo.setAttribute('stroke-width', '2');
             svg.insertBefore(halo, svg.firstChild);
           }
@@ -352,7 +370,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
     const observer = new ResizeObserver(() => renderRow());
     observer.observe(container);
     return () => observer.disconnect();
-  }, [exercise, rowIndex, measuresPerRow, activeNote, showNoteNames, selectMode, onMeasureSelect]);
+  }, [exercise, rowIndex, measuresPerRow, activeNote, wrongNoteKeys, showNoteNames, selectMode, onMeasureSelect]);
 
   return (
     <div ref={rowWrapperRef} className="relative">
@@ -368,6 +386,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
 export const SheetMusic: React.FC<SheetMusicProps> = ({
   exercise,
   activeNote,
+  wrongNoteKeys,
   showNoteNames,
   autoScroll = true,
   selectMode = false,
@@ -421,6 +440,7 @@ export const SheetMusic: React.FC<SheetMusicProps> = ({
             rowIndex={rIdx}
             measuresPerRow={measuresPerRow}
             activeNote={activeNote}
+            wrongNoteKeys={wrongNoteKeys}
             showNoteNames={showNoteNames}
             isActiveRow={isActiveRow}
             autoScroll={autoScroll}
