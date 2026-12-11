@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   BookOpen,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -10,13 +12,18 @@ import {
   Flame,
   Folder,
   FolderOpen,
+  Heart,
   Home,
+  LogOut,
   Mic,
   MicOff,
   Play,
   Printer,
+  RefreshCw,
   Sparkles,
   Square,
+  Trash2,
+  User,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -34,6 +41,7 @@ import type { InstrumentId } from './music/types';
 
 export function App() {
   const [view, setView] = useState<'folders' | 'sheet'>('folders');
+  const [homeTab, setHomeTab] = useState<'folders' | 'stats' | 'favorites' | 'profile'>('folders');
   const [expandedFolder, setExpandedFolder] = useState<string | null>(null);
   const [lessonId, setLessonId] = useState<LessonId>('lesson1');
   const [lessonStep, setLessonStep] = useState<number>(1);
@@ -87,6 +95,35 @@ export function App() {
     }
   });
   const completedCount = doneKeys.length;
+
+  const [favoriteKeys, setFavoriteKeys] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('soprolab_favorite_keys');
+      return saved ? (JSON.parse(saved) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [profileName, setProfileName] = useState<string>(() => {
+    try {
+      return localStorage.getItem('soprolab_profile_name') || 'Estudante';
+    } catch {
+      return 'Estudante';
+    }
+  });
+  const [profilePhoto, setProfilePhoto] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('soprolab_profile_photo');
+    } catch {
+      return null;
+    }
+  });
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const [signedOut, setSignedOut] = useState<boolean>(false);
 
   const bpmHoldTimerRef = useRef<number | null>(null);
   const skipNextStopRef = useRef<boolean>(false);
@@ -149,6 +186,48 @@ export function App() {
   );
 
   useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const handlePhotoSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 160;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        setProfilePhoto(dataUrl);
+        try {
+          localStorage.setItem('soprolab_profile_photo', dataUrl);
+        } catch {
+          // ignore storage quota errors
+        }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }, []);
+
+  useEffect(() => {
     localStorage.setItem('soprolab_instrument', instrumentId);
     void soundEngine.preloadInstrument(instrumentId);
   }, [instrumentId]);
@@ -161,6 +240,29 @@ export function App() {
     setWrongFeedback(null);
     wrongStreakRef.current = 0;
   }, []);
+
+  const handleRefreshApp = useCallback(async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // ignore cache errors and still reload
+    }
+    window.location.reload();
+  }, []);
+
+  const handleSignOut = useCallback(() => {
+    stopAudio();
+    localStorage.removeItem('soprolab_profile_name');
+    setProfileName('Estudante');
+    setSignedOut(true);
+  }, [stopAudio]);
 
   const togglePracticeMode = useCallback(async () => {
     if (practiceMode) {
@@ -464,6 +566,7 @@ export function App() {
     ? `full-${lessonId}`
     : `${lessonId}-step${lessonStep}`;
   const markedDone = doneKeys.includes(currentItemKey);
+  const isFavorited = favoriteKeys.includes(currentItemKey);
 
   const handleMarkDone = () => {
     setDoneKeys((prev) => {
@@ -471,6 +574,16 @@ export function App() {
         ? prev.filter((k) => k !== currentItemKey)
         : [...prev, currentItemKey];
       localStorage.setItem('soprolab_done_keys', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleToggleFavorite = () => {
+    setFavoriteKeys((prev) => {
+      const next = prev.includes(currentItemKey)
+        ? prev.filter((k) => k !== currentItemKey)
+        : [...prev, currentItemKey];
+      localStorage.setItem('soprolab_favorite_keys', JSON.stringify(next));
       return next;
     });
   };
@@ -604,10 +717,12 @@ export function App() {
         </div>
       </header>
 
-      {/* VIEW 1: PASTAS EXPANSÍVEIS */}
+      {/* VIEW 1: PÁGINA INICIAL (PASTAS / ESTATÍSTICAS / FAVORITOS / PERFIL) */}
       {view === 'folders' && (
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 space-y-3">
-          {LESSONS.map((ls) => {
+        <>
+          <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-28 space-y-3">
+            {homeTab === 'folders' &&
+              LESSONS.map((ls) => {
             const isOpen = expandedFolder === ls.id;
             return (
               <div
@@ -736,7 +851,379 @@ export function App() {
               </div>
             );
           })}
-        </main>
+
+            {homeTab === 'stats' && (() => {
+              const totalStepsAll = LESSONS.reduce((acc, ls) => acc + ls.steps.length, 0);
+              const totalDoneExercises = LESSONS.reduce(
+                (acc, ls) =>
+                  acc +
+                  ls.steps.filter((st) => doneKeys.includes(`${ls.id}-step${st.step}`)).length,
+                0
+              );
+              const overallPct =
+                totalStepsAll > 0 ? Math.round((totalDoneExercises / totalStepsAll) * 100) : 0;
+
+              return (
+                <div className="space-y-4">
+                  <h2 className="text-lg font-bold text-white px-1">Estatísticas de Estudo</h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+                      <div className="text-xs text-slate-400">Exercícios feitos</div>
+                      <div className="text-2xl font-bold text-white mt-1">
+                        {totalDoneExercises}
+                        <span className="text-sm font-normal text-slate-400">/{totalStepsAll}</span>
+                      </div>
+                    </div>
+                    <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+                      <div className="text-xs text-slate-400">Progresso geral</div>
+                      <div className="text-2xl font-bold text-emerald-400 mt-1">{overallPct}%</div>
+                    </div>
+                    <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+                      <div className="text-xs text-slate-400">Favoritos</div>
+                      <div className="text-2xl font-bold text-rose-400 mt-1">
+                        {favoriteKeys.length}
+                      </div>
+                    </div>
+                    <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+                      <div className="text-xs text-slate-400">Concluídos total</div>
+                      <div className="text-2xl font-bold text-amber-400 mt-1">{completedCount}</div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div className="text-sm font-semibold text-slate-200">Progresso por Lição</div>
+                    <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
+                      {LESSONS.map((ls) => {
+                        const done = ls.steps.filter((st) =>
+                          doneKeys.includes(`${ls.id}-step${st.step}`)
+                        ).length;
+                        const pct =
+                          ls.steps.length > 0 ? Math.round((done / ls.steps.length) * 100) : 0;
+                        return (
+                          <div key={ls.id} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="text-slate-300 truncate pr-2">{ls.title}</span>
+                              <span className="font-mono text-slate-400 shrink-0">
+                                {done}/{ls.steps.length} ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-indigo-500 transition-all"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {homeTab === 'favorites' && (
+              <div className="space-y-4">
+                <h2 className="text-lg font-bold text-white px-1">Favoritos</h2>
+                {favoriteKeys.length === 0 ? (
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+                    <Heart className="w-8 h-8 text-slate-600 mx-auto" />
+                    <p className="text-sm font-medium text-slate-300">
+                      Nenhum exercício favoritado ainda.
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Abra qualquer exercício e toque no coração abaixo da casinha Home para salvar aqui.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {favoriteKeys.map((key) => {
+                      const isFull = key.startsWith('full-');
+                      let title = key;
+                      let subtitle = '';
+                      let targetLessonId: LessonId | null = null;
+                      let targetStep = 1;
+
+                      if (isFull) {
+                        const lId = key.slice(5) as LessonId;
+                        const ls = LESSONS.find((l) => l.id === lId);
+                        if (ls) {
+                          targetLessonId = ls.id;
+                          title = ls.title;
+                          subtitle = 'Folha Completa da Lição';
+                        }
+                      } else {
+                        const match = key.match(/^(.+)-step(\d+)$/);
+                        if (match) {
+                          const lId = match[1] as LessonId;
+                          const stNum = Number(match[2]);
+                          const ls = LESSONS.find((l) => l.id === lId);
+                          const st = ls?.steps.find((s) => s.step === stNum);
+                          if (ls && st) {
+                            targetLessonId = ls.id;
+                            targetStep = st.step;
+                            title = `${ls.title} — ${st.label}`;
+                            subtitle = st.focus;
+                          }
+                        }
+                      }
+
+                      return (
+                        <div
+                          key={key}
+                          className="bg-slate-900/80 border border-slate-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3"
+                        >
+                          <button
+                            onClick={() => {
+                              if (targetLessonId) {
+                                openExerciseSheet(targetLessonId, targetStep, isFull);
+                              }
+                            }}
+                            className="flex-1 text-left min-w-0 cursor-pointer"
+                          >
+                            <div className="text-sm font-semibold text-white truncate">{title}</div>
+                            {subtitle && (
+                              <div className="text-xs text-slate-400 truncate mt-0.5">{subtitle}</div>
+                            )}
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              setFavoriteKeys((prev) => {
+                                const next = prev.filter((k) => k !== key);
+                                localStorage.setItem('soprolab_favorite_keys', JSON.stringify(next));
+                                return next;
+                              });
+                            }}
+                            title="Remover dos favoritos"
+                            className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25 cursor-pointer shrink-0"
+                          >
+                            <Heart className="w-4 h-4 fill-current" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {homeTab === 'profile' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-lg font-bold text-white">Perfil</h2>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                      signedOut
+                        ? 'bg-slate-800 border-slate-700 text-slate-400'
+                        : isOnline
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                        : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        signedOut
+                          ? 'bg-slate-500'
+                          : isOnline
+                          ? 'bg-emerald-400'
+                          : 'bg-amber-400'
+                      }`}
+                    />
+                    <span>
+                      {signedOut
+                        ? 'Desconectado'
+                        : isOnline
+                        ? 'Conta online'
+                        : 'Offline'}
+                    </span>
+                  </span>
+                </div>
+
+                <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center gap-4">
+                    <div className="relative shrink-0">
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePhotoSelect}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        title="Alterar foto de perfil"
+                        className="w-16 h-16 rounded-2xl bg-indigo-600/20 border border-indigo-500/40 overflow-hidden flex items-center justify-center text-indigo-400 hover:border-indigo-400 transition-colors cursor-pointer"
+                      >
+                        {profilePhoto ? (
+                          <img
+                            src={profilePhoto}
+                            alt={profileName}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <User className="w-7 h-7" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        aria-label="Adicionar foto"
+                        className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-indigo-600 border-2 border-slate-900 flex items-center justify-center text-white cursor-pointer hover:bg-indigo-500"
+                      >
+                        <Camera className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <label className="block text-xs text-slate-400">Nome do estudante</label>
+                      <input
+                        type="text"
+                        value={profileName}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setProfileName(val);
+                          localStorage.setItem('soprolab_profile_name', val);
+                        }}
+                        placeholder="Seu nome"
+                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      {profilePhoto && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfilePhoto(null);
+                            localStorage.removeItem('soprolab_profile_photo');
+                          }}
+                          className="text-[11px] text-slate-400 hover:text-rose-300 cursor-pointer"
+                        >
+                          Remover foto
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                    <div className="text-xs text-slate-400">Instrumento selecionado</div>
+                    <div className="text-sm font-semibold text-white">
+                      {INSTRUMENTS[instrumentId].name}{' '}
+                      <span className="text-xs font-normal text-indigo-300">
+                        ({INSTRUMENTS[instrumentId].transpositionLabel})
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-300">Progresso salvo</div>
+                      <div className="text-xs text-slate-500">
+                        {completedCount} concluídos • {favoriteKeys.length} favoritos
+                      </div>
+                    </div>
+                    {completedCount > 0 && (
+                      <button
+                        onClick={() => {
+                          setDoneKeys([]);
+                          localStorage.removeItem('soprolab_done_keys');
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Zerar progresso</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      onClick={() => void handleRefreshApp()}
+                      className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-indigo-500/40 bg-indigo-600/20 hover:bg-indigo-600/30 text-xs font-semibold text-indigo-200 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>Atualizar App</span>
+                    </button>
+
+                    <button
+                      onClick={handleSignOut}
+                      className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rose-500/40 bg-rose-600/15 hover:bg-rose-600/25 text-xs font-semibold text-rose-200 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sair da conta</span>
+                    </button>
+                  </div>
+
+                  {signedOut && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 flex items-center justify-between gap-3">
+                      <span className="text-xs text-amber-200">
+                        Você saiu da conta local.
+                      </span>
+                      <button
+                        onClick={() => setSignedOut(false)}
+                        className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold hover:bg-amber-400 cursor-pointer shrink-0"
+                      >
+                        Entrar novamente
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* Bottom Navigation Bar on Home */}
+          <nav className="no-print fixed bottom-0 inset-x-0 z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl">
+            <div className="max-w-md mx-auto grid grid-cols-4 gap-1">
+              <button
+                onClick={() => setHomeTab('folders')}
+                className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                  homeTab === 'folders'
+                    ? 'text-indigo-400 bg-indigo-500/10'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <FolderOpen className="w-4 h-4" />
+                <span>Lições</span>
+              </button>
+
+              <button
+                onClick={() => setHomeTab('stats')}
+                className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                  homeTab === 'stats'
+                    ? 'text-indigo-400 bg-indigo-500/10'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+                <span>Estatísticas</span>
+              </button>
+
+              <button
+                onClick={() => setHomeTab('favorites')}
+                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                  homeTab === 'favorites'
+                    ? 'text-indigo-400 bg-indigo-500/10'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Heart className="w-4 h-4" />
+                <span>Favoritos</span>
+              </button>
+
+              <button
+                onClick={() => setHomeTab('profile')}
+                className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                  homeTab === 'profile'
+                    ? 'text-indigo-400 bg-indigo-500/10'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <User className="w-4 h-4" />
+                <span>Perfil</span>
+              </button>
+            </div>
+          </nav>
+        </>
       )}
 
       {/* VIEW 2: FOLHA INTEIRA DA PARTITURA */}
@@ -806,6 +1293,19 @@ export function App() {
             >
               <Crosshair className="w-3.5 h-3.5 shrink-0" />
               <span>{selectMeasureMode ? 'Toque no compasso' : 'Compasso'}</span>
+            </button>
+
+            <button
+              onClick={handleToggleFavorite}
+              title={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+              aria-label={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+              className={`hidden sm:flex items-center justify-center px-2.5 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                isFavorited
+                  ? 'bg-rose-600 border-rose-500 text-white shadow-sm'
+                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isFavorited ? 'fill-current' : ''}`} />
             </button>
 
             <button
@@ -981,17 +1481,32 @@ export function App() {
               })()}
 
               <div className="flex items-start justify-between gap-2 sm:gap-3">
-              <button
-                onClick={() => {
-                  stopAudio();
-                  setView('folders');
-                }}
-                title="Início"
-                aria-label="Voltar para o início"
-                className="w-11 h-11 shrink-0 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
-              >
-                <Home className="w-5 h-5" />
-              </button>
+              <div className="flex flex-col items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => {
+                    stopAudio();
+                    setView('folders');
+                  }}
+                  title="Início"
+                  aria-label="Voltar para o início"
+                  className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+                >
+                  <Home className="w-5 h-5" />
+                </button>
+
+                <button
+                  onClick={handleToggleFavorite}
+                  title={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+                  aria-label={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+                  className={`sm:hidden w-11 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                    isFavorited
+                      ? 'bg-rose-600 border-rose-500 text-white shadow-sm'
+                      : 'bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <Heart className={`w-4 h-4 ${isFavorited ? 'fill-current' : ''}`} />
+                </button>
+              </div>
 
               <div className="flex flex-col items-center gap-1.5 shrink-0">
                 <div className="flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-xl px-2.5 py-1.5">
