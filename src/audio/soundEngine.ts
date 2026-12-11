@@ -64,9 +64,37 @@ class SoundEngine {
   private droneGain: GainNode | null = null;
   private droneActive = false;
   private metronomeBoost = false;
+  private metronomeBusGain: GainNode | null = null;
+  private metronomeCompressor: DynamicsCompressorNode | null = null;
+
+  private getMetronomeBus(ctx: AudioContext): GainNode {
+    if (!this.metronomeBusGain || !this.metronomeCompressor) {
+      const bus = ctx.createGain();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.setValueAtTime(-12, ctx.currentTime);
+      comp.knee.setValueAtTime(12, ctx.currentTime);
+      comp.ratio.setValueAtTime(6, ctx.currentTime);
+      comp.attack.setValueAtTime(0.001, ctx.currentTime);
+      comp.release.setValueAtTime(0.05, ctx.currentTime);
+
+      bus.gain.setValueAtTime(this.metronomeBoost ? 3.2 : 1.0, ctx.currentTime);
+      bus.connect(comp);
+      comp.connect(ctx.destination);
+
+      this.metronomeBusGain = bus;
+      this.metronomeCompressor = comp;
+    }
+    return this.metronomeBusGain;
+  }
 
   public setMetronomeBoost(enabled: boolean): void {
     this.metronomeBoost = enabled;
+    if (this.ctx && this.metronomeBusGain) {
+      this.metronomeBusGain.gain.setValueAtTime(
+        enabled ? 3.2 : 1.0,
+        this.ctx.currentTime
+      );
+    }
   }
 
   public getAudioContext(): AudioContext {
@@ -161,22 +189,16 @@ class SoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    osc.type = 'sine';
+    osc.type = this.metronomeBoost ? 'triangle' : 'sine';
     osc.frequency.setValueAtTime(accented ? 1200 : 880, when);
 
-    const peak = this.metronomeBoost
-      ? accented
-        ? 0.6
-        : 0.38
-      : accented
-      ? 0.25
-      : 0.14;
+    const peak = accented ? 0.25 : 0.14;
     gain.gain.setValueAtTime(0.001, when);
     gain.gain.exponentialRampToValueAtTime(peak, when + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.055);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getMetronomeBus(ctx));
 
     osc.start(when);
     osc.stop(when + 0.06);
@@ -254,9 +276,20 @@ class SoundEngine {
     startAtBeat: number,
     totalBeats: number,
     secPerQuarter: number,
-    onProgress?: (currentBeat: number) => void
+    timeline: { startBeat: number; endBeat: number; key: string; fire: () => void }[],
+    onProgress?: (currentBeat: number) => void,
+    onFinish?: () => void
   ) {
-    if (!onProgress) return;
+    let cursorIdx = 0;
+    while (
+      cursorIdx < timeline.length &&
+      timeline[cursorIdx].endBeat <= startAtBeat + 0.001
+    ) {
+      cursorIdx++;
+    }
+    let lastFiredKey = '';
+    const remainingSec = Math.max(0, (totalBeats - startAtBeat) * secPerQuarter);
+
     const tick = () => {
       if (!this.isPlaying) return;
       const elapsedSec = ctx.currentTime - musicStartSec;
@@ -264,7 +297,33 @@ class SoundEngine {
         elapsedSec <= 0
           ? startAtBeat
           : Math.min(totalBeats, startAtBeat + elapsedSec / secPerQuarter);
-      onProgress(currentBeat);
+
+      if (elapsedSec >= 0) {
+        while (
+          cursorIdx < timeline.length - 1 &&
+          currentBeat >= timeline[cursorIdx].endBeat - 0.001
+        ) {
+          cursorIdx++;
+        }
+        const active = timeline[cursorIdx];
+        if (
+          active &&
+          currentBeat >= active.startBeat - 0.001 &&
+          active.key !== lastFiredKey
+        ) {
+          lastFiredKey = active.key;
+          active.fire();
+        }
+      }
+
+      onProgress?.(currentBeat);
+
+      if (elapsedSec >= remainingSec + 0.08) {
+        this.stopPlayback();
+        onFinish?.();
+        return;
+      }
+
       this.rafId = window.requestAnimationFrame(tick);
     };
     this.rafId = window.requestAnimationFrame(tick);
@@ -289,7 +348,7 @@ class SoundEngine {
     const startAtBeat = Math.max(0, Math.min(options.startAtBeat ?? 0, exercise.totalBeats));
     const secPerQuarter = 60 / bpm;
     const metro = getMetronomeConfig(exercise.timeSignature);
-    const startTime = ctx.currentTime + 0.08;
+    const startTime = ctx.currentTime + 0.12;
     let cursorSec = startTime;
 
     // 1. Optional count-in (only when starting from the beginning)
@@ -310,14 +369,6 @@ class SoundEngine {
     }
 
     const musicStartSec = cursorSec;
-    this.startProgressLoop(
-      ctx,
-      musicStartSec,
-      startAtBeat,
-      exercise.totalBeats,
-      secPerQuarter,
-      callbacks.onProgress
-    );
 
     // 2. Schedule metronome for remaining beats
     if (options.metronomeEnabled) {
@@ -392,25 +443,25 @@ class SoundEngine {
         );
       }
 
-      const delayMs = Math.max(0, (noteWhen - ctx.currentTime) * 1000);
-      const timer = window.setTimeout(() => {
-        if (this.isPlaying) {
-          callbacks.onNoteActive?.(item.mIdx, item.nIdx);
-        }
-      }, delayMs);
-      this.timers.push(timer);
     }
 
-    // 4. Finish callback
-    const remainingSec = Math.max(0, (exercise.totalBeats - startAtBeat) * secPerQuarter);
-    const totalDelayMs = Math.max(0, (musicStartSec + remainingSec - ctx.currentTime) * 1000 + 80);
-    const finishTimer = window.setTimeout(() => {
-      if (this.isPlaying) {
-        this.stopPlayback();
-        callbacks.onFinish?.();
-      }
-    }, totalDelayMs);
-    this.timers.push(finishTimer);
+    const timeline = flatNotes.map((item) => ({
+      startBeat: item.startBeat,
+      endBeat: item.endBeat,
+      key: `${item.mIdx}-${item.nIdx}`,
+      fire: () => callbacks.onNoteActive?.(item.mIdx, item.nIdx),
+    }));
+
+    this.startProgressLoop(
+      ctx,
+      musicStartSec,
+      startAtBeat,
+      exercise.totalBeats,
+      secPerQuarter,
+      timeline,
+      callbacks.onProgress,
+      callbacks.onFinish
+    );
   }
 
   public startSequencePlayback(
@@ -436,7 +487,7 @@ class SoundEngine {
 
     const secPerQuarter = 60 / bpm;
     const firstMetro = getMetronomeConfig(exercises[0].timeSignature);
-    const startTime = ctx.currentTime + 0.08;
+    const startTime = ctx.currentTime + 0.12;
     let cursorSec = startTime;
 
     // 1. Optional count-in once at the start
@@ -457,14 +508,7 @@ class SoundEngine {
     }
 
     const musicStartSec = cursorSec;
-    this.startProgressLoop(
-      ctx,
-      musicStartSec,
-      startAtBeat,
-      totalBeats,
-      secPerQuarter,
-      callbacks.onProgress
-    );
+    const timeline: { startBeat: number; endBeat: number; key: string; fire: () => void }[] = [];
 
     // 2. Schedule every exercise continuously
     let beatCursor = 0;
@@ -543,26 +587,25 @@ class SoundEngine {
           );
         }
 
-        const delayMs = Math.max(0, (noteWhen - ctx.currentTime) * 1000);
-        const timer = window.setTimeout(() => {
-          if (this.isPlaying) {
-            callbacks.onNoteActive?.(exIdx, item.mIdx, item.nIdx);
-          }
-        }, delayMs);
-        this.timers.push(timer);
+        timeline.push({
+          startBeat: item.startBeat,
+          endBeat: item.endBeat,
+          key: `${exIdx}-${item.mIdx}-${item.nIdx}`,
+          fire: () => callbacks.onNoteActive?.(exIdx, item.mIdx, item.nIdx),
+        });
       }
     });
 
-    // 3. Finish callback
-    const remainingSec = Math.max(0, (totalBeats - startAtBeat) * secPerQuarter);
-    const totalDelayMs = Math.max(0, (musicStartSec + remainingSec - ctx.currentTime) * 1000 + 80);
-    const finishTimer = window.setTimeout(() => {
-      if (this.isPlaying) {
-        this.stopPlayback();
-        callbacks.onFinish?.();
-      }
-    }, totalDelayMs);
-    this.timers.push(finishTimer);
+    this.startProgressLoop(
+      ctx,
+      musicStartSec,
+      startAtBeat,
+      totalBeats,
+      secPerQuarter,
+      timeline,
+      callbacks.onProgress,
+      callbacks.onFinish
+    );
   }
 
   public startDrone(concertMidi: number) {
