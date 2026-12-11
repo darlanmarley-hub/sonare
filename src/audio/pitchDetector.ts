@@ -11,6 +11,7 @@ export interface PitchReading {
  */
 export class PitchDetector {
   private ctx: AudioContext | null = null;
+  private ownsCtx = false;
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
@@ -18,7 +19,7 @@ export class PitchDetector {
   private yinBuffer: Float32Array | null = null;
   private running = false;
 
-  public async start(): Promise<void> {
+  public async start(sharedCtx?: AudioContext): Promise<void> {
     if (this.running) return;
 
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -36,7 +37,8 @@ export class PitchDetector {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
+    const ctx = sharedCtx ?? new AudioCtx();
+    this.ownsCtx = !sharedCtx;
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
@@ -71,8 +73,11 @@ export class PitchDetector {
       this.stream = null;
     }
     if (this.ctx) {
-      void this.ctx.close();
+      if (this.ownsCtx) {
+        void this.ctx.close();
+      }
       this.ctx = null;
+      this.ownsCtx = false;
     }
     this.analyser = null;
     this.buffer = null;

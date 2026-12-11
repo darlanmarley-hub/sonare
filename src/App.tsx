@@ -166,6 +166,7 @@ export function App() {
     if (practiceMode) {
       pitchDetectorRef.current?.stop();
       pitchDetectorRef.current = null;
+      soundEngine.setMetronomeBoost(false);
       setPracticeMode(false);
       setMicError(null);
       setWrongFeedback(null);
@@ -176,18 +177,20 @@ export function App() {
     setMicError(null);
     const detector = new PitchDetector();
     try {
-      await detector.start();
+      await detector.start(soundEngine.getAudioContext());
       // Only keep the mic open while playback is active
       if (!isPlaying) {
         detector.stop();
       }
       pitchDetectorRef.current = detector;
+      soundEngine.setMetronomeBoost(true);
       setPracticeMode(true);
       setWrongNoteKeys(new Set());
       setWrongFeedback(null);
       wrongStreakRef.current = 0;
     } catch {
       detector.stop();
+      soundEngine.setMetronomeBoost(false);
       setMicError('Não foi possível acessar o microfone. Verifique a permissão do navegador.');
       setPracticeMode(false);
     }
@@ -232,7 +235,8 @@ export function App() {
     const detector = pitchDetectorRef.current ?? new PitchDetector();
     pitchDetectorRef.current = detector;
     if (!detector.isRunning()) {
-      void detector.start().catch(() => {
+      void detector.start(soundEngine.getAudioContext()).catch(() => {
+        soundEngine.setMetronomeBoost(false);
         setMicError('Não foi possível acessar o microfone. Verifique a permissão do navegador.');
         setPracticeMode(false);
       });

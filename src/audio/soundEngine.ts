@@ -63,6 +63,15 @@ class SoundEngine {
   private droneOsc: OscillatorNode | null = null;
   private droneGain: GainNode | null = null;
   private droneActive = false;
+  private metronomeBoost = false;
+
+  public setMetronomeBoost(enabled: boolean): void {
+    this.metronomeBoost = enabled;
+  }
+
+  public getAudioContext(): AudioContext {
+    return this.ensureContext();
+  }
 
   public preloadInstrument(instrumentId: InstrumentId): Promise<void> {
     if (this.soundfontReady.get(instrumentId)) {
@@ -155,8 +164,15 @@ class SoundEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(accented ? 1200 : 880, when);
 
+    const peak = this.metronomeBoost
+      ? accented
+        ? 0.6
+        : 0.38
+      : accented
+      ? 0.25
+      : 0.14;
     gain.gain.setValueAtTime(0.001, when);
-    gain.gain.exponentialRampToValueAtTime(accented ? 0.25 : 0.14, when + 0.004);
+    gain.gain.exponentialRampToValueAtTime(peak, when + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.055);
 
     osc.connect(gain);
