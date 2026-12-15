@@ -2071,7 +2071,7 @@ export function App() {
                   onClick={handleToggleFavorite}
                   title={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
                   aria-label={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-                  className={`sm:hidden w-11 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`w-11 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
                     isFavorited
                       ? 'bg-rose-600 border-rose-500 text-white shadow-sm'
                       : 'bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border-slate-700 text-slate-300'
@@ -2166,7 +2166,7 @@ export function App() {
                 <button
                   onClick={toggleSelectMeasureMode}
                   title="Escolha o compasso de onde quer começar"
-                  className={`sm:hidden w-full h-8 flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`w-full h-8 flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                     selectMeasureMode
                       ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm'
                       : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 active:bg-slate-600'
