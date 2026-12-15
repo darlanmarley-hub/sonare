@@ -200,46 +200,82 @@ Deno.serve(async (req) => {
     const now = new Date();
 
     if (isRefund || isCancel) {
-      await admin
+      const { data: existingPlan } = await admin
         .from('user_plans')
-        .upsert(
-          {
-            user_id: user.id,
-            plano_id: planoId,
-            status: isRefund ? 'reembolsado' : 'cancelado',
-            syncpay_transaction_id: txId,
-            updated_at: now.toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
+        .select('id')
+        .eq('user_id', user.id)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const planValues = {
+        user_id: user.id,
+        plano_id: planoId,
+        status: isRefund ? 'reembolsado' : 'cancelado',
+        syncpay_transaction_id: txId,
+        updated_at: now.toISOString(),
+      };
+
+      const { error: planErr } = existingPlan
+        ? await admin.from('user_plans').update(planValues).eq('id', existingPlan.id)
+        : await admin.from('user_plans').insert(planValues);
+      if (planErr) throw planErr;
     } else if (isApproved) {
       const dataFinal =
         planoId === 'vitalicio'
           ? null
           : new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
-      await admin
+      const { data: existingPlan } = await admin
         .from('user_plans')
-        .upsert(
-          {
-            user_id: user.id,
-            plano_id: planoId,
-            data_inicio: now.toISOString(),
-            data_final: dataFinal,
-            status: 'ativo',
-            syncpay_transaction_id: txId,
-            updated_at: now.toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
+        .select('id')
+        .eq('user_id', user.id)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
-      await sendAccessEmailViaBrevo({
+      const planValues = {
+        user_id: user.id,
+        plano_id: planoId,
+        data_inicio: now.toISOString(),
+        data_final: dataFinal,
+        status: 'ativo',
+        syncpay_transaction_id: txId,
+        updated_at: now.toISOString(),
+      };
+
+      const { error: planErr } = existingPlan
+        ? await admin.from('user_plans').update(planValues).eq('id', existingPlan.id)
+        : await admin.from('user_plans').insert(planValues);
+      if (planErr) throw planErr;
+
+      const brevoResult = await sendAccessEmailViaBrevo({
         admin,
         email,
         name: payload.name || 'Estudante',
         planoId,
         redirectTo: Deno.env.get('APP_URL') || 'https://sopro-sonare.vercel.app',
       });
+
+      if (rawEventId) {
+        await admin
+          .from('webhook_raw_events')
+          .update({ processed: true })
+          .eq('id', rawEventId);
+      }
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          user_id: user.id,
+          plano_id: planoId,
+          brevo: brevoResult,
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
     }
 
     if (rawEventId) {

@@ -118,11 +118,15 @@ Deno.serve(async (req) => {
       );
     }
 
-    const { data: planRow } = await admin
+    const { data: planRow, error: planErr } = await admin
       .from('user_plans')
       .select('plano_id, status, data_final')
       .eq('user_id', user.id)
+      .order('updated_at', { ascending: false })
+      .limit(1)
       .maybeSingle();
+
+    if (planErr) throw planErr;
 
     const isExpired =
       planRow?.plano_id === 'anual' &&
