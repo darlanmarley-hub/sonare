@@ -392,29 +392,44 @@ export function App() {
     setSignedOut(true);
   }, [stopAudio, authUser]);
 
-  const handlePasswordResetRequest = useCallback(async () => {
-    if (!supabase) return;
-    setAuthError(null);
-    setAuthMessage(null);
-    const email = authEmail.trim();
-    if (!email) {
-      setAuthError('Digite seu e-mail para receber o link de recuperação.');
-      return;
-    }
-    setAuthLoading(true);
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin,
-      });
-      if (error) {
-        setAuthError(error.message);
-      } else {
-        setAuthMessage('Link de recuperação enviado para o seu e-mail.');
+  const handlePasswordResetRequest = useCallback(
+    async (targetEmail?: string, successText?: string) => {
+      if (!supabase) return;
+      setAuthError(null);
+      setAuthMessage(null);
+      const email = (targetEmail ?? authEmail).trim();
+      if (!email) {
+        setAuthError('Informe o e-mail para continuar.');
+        return;
       }
-    } finally {
-      setAuthLoading(false);
-    }
-  }, [authEmail]);
+      setAuthLoading(true);
+      try {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+        });
+        if (error) {
+          setAuthError(error.message);
+        } else {
+          setAuthMessage(
+            successText ?? 'Link de recuperação enviado para a sua caixa de entrada.'
+          );
+        }
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [authEmail]
+  );
+
+  const handleValidatePurchaseEmail = useCallback(
+    async (purchaseEmail: string) => {
+      await handlePasswordResetRequest(
+        purchaseEmail,
+        'E-mail de validação enviado! Verifique sua caixa de entrada para definir sua senha e acessar.'
+      );
+    },
+    [handlePasswordResetRequest]
+  );
 
   const handleUpdatePassword = useCallback(async () => {
     if (!supabase) return;
@@ -1986,8 +2001,8 @@ export function App() {
       onPasswordChange={setAuthPassword}
       onNewPasswordChange={setNewPassword}
       onSignIn={() => void handleAuthSubmit('signin')}
-      onSignUp={() => void handleAuthSubmit('signup')}
-      onResetPassword={() => void handlePasswordResetRequest()}
+      onValidatePurchaseEmail={handleValidatePurchaseEmail}
+      onResetPassword={(recoveryEmail) => handlePasswordResetRequest(recoveryEmail)}
       onUpdatePassword={() => void handleUpdatePassword()}
       onSignOut={() => void handleSignOut()}
     >
