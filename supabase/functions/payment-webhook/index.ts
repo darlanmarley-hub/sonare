@@ -238,7 +238,7 @@ Deno.serve(async (req) => {
         email,
         name: payload.name || 'Estudante',
         planoId,
-        redirectTo: Deno.env.get('APP_URL') || undefined,
+        redirectTo: Deno.env.get('APP_URL') || 'https://sopro-sonare.vercel.app',
       });
     }
 
