@@ -27,10 +27,21 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { midiToPtName, PitchDetector } from './audio/pitchDetector';
 import { soundEngine } from './audio/soundEngine';
 import { FullLessonSheet } from './components/FullLessonSheet';
 import { SheetMusic } from './components/SheetMusic';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  clearCloudProgress,
+  fetchCloudState,
+  mergeLocalIntoCloud,
+  setCloudFavoriteItem,
+  setCloudProgressItem,
+  upsertCloudProfile,
+  type CloudSubscription,
+} from './lib/supabaseSync';
 import { INSTRUMENT_LIST, INSTRUMENTS } from './music/instruments';
 import {
   generateLessonExercise,
@@ -124,6 +135,15 @@ export function App() {
   );
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [signedOut, setSignedOut] = useState<boolean>(false);
+  const [authUser, setAuthUser] = useState<SupabaseUser | null>(null);
+  const [subscription, setSubscription] = useState<CloudSubscription | null>(null);
+  const [recoveryMode, setRecoveryMode] = useState<boolean>(false);
+  const [newPassword, setNewPassword] = useState<string>('');
+  const [authEmail, setAuthEmail] = useState<string>('');
+  const [authPassword, setAuthPassword] = useState<string>('');
+  const [authLoading, setAuthLoading] = useState<boolean>(false);
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const bpmHoldTimerRef = useRef<number | null>(null);
   const skipNextStopRef = useRef<boolean>(false);
@@ -220,17 +240,112 @@ export function App() {
         } catch {
           // ignore storage quota errors
         }
+        if (authUser) {
+          void upsertCloudProfile(authUser.id, { avatar_url: dataUrl });
+        }
       };
       img.src = String(reader.result);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
+  }, [authUser]);
+
+  const hydrateFromCloud = useCallback(async (user: SupabaseUser) => {
+    const localDone = (() => {
+      try {
+        const s = localStorage.getItem('soprolab_done_keys');
+        return s ? (JSON.parse(s) as string[]) : [];
+      } catch {
+        return [];
+      }
+    })();
+    const localFavs = (() => {
+      try {
+        const s = localStorage.getItem('soprolab_favorite_keys');
+        return s ? (JSON.parse(s) as string[]) : [];
+      } catch {
+        return [];
+      }
+    })();
+
+    await mergeLocalIntoCloud(user.id, localDone, localFavs);
+    const cloud = await fetchCloudState(user.id);
+    if (!cloud) return;
+
+    setSubscription(cloud.subscription);
+    const mergedDone = Array.from(new Set([...localDone, ...cloud.doneKeys]));
+    const mergedFavs = Array.from(new Set([...localFavs, ...cloud.favoriteKeys]));
+    setDoneKeys(mergedDone);
+    setFavoriteKeys(mergedFavs);
+    localStorage.setItem('soprolab_done_keys', JSON.stringify(mergedDone));
+    localStorage.setItem('soprolab_favorite_keys', JSON.stringify(mergedFavs));
+
+    if (cloud.profile) {
+      setProfileName(cloud.profile.display_name);
+      localStorage.setItem('soprolab_profile_name', cloud.profile.display_name);
+      if (cloud.profile.avatar_url) {
+        setProfilePhoto(cloud.profile.avatar_url);
+        try {
+          localStorage.setItem('soprolab_profile_photo', cloud.profile.avatar_url);
+        } catch {
+          // ignore
+        }
+      }
+      if (cloud.profile.instrument_id) {
+        setInstrumentId(cloud.profile.instrument_id);
+      }
+    } else {
+      await upsertCloudProfile(user.id, {
+        display_name: localStorage.getItem('soprolab_profile_name') || 'Estudante',
+        avatar_url: localStorage.getItem('soprolab_profile_photo'),
+        instrument_id: (localStorage.getItem('soprolab_instrument') as InstrumentId) || 'clarinet',
+      });
+    }
   }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let mounted = true;
+
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      const user = data.session?.user ?? null;
+      setAuthUser(user);
+      if (user) {
+        setSignedOut(false);
+        void hydrateFromCloud(user);
+      }
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      const user = session?.user ?? null;
+      setAuthUser(user);
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true);
+        setView('folders');
+        setHomeTab('profile');
+      }
+      if (user) {
+        setSignedOut(false);
+        void hydrateFromCloud(user);
+      } else {
+        setSubscription(null);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [hydrateFromCloud]);
 
   useEffect(() => {
     localStorage.setItem('soprolab_instrument', instrumentId);
     void soundEngine.preloadInstrument(instrumentId);
-  }, [instrumentId]);
+    if (authUser) {
+      void upsertCloudProfile(authUser.id, { instrument_id: instrumentId });
+    }
+  }, [instrumentId, authUser]);
 
   const stopAudio = useCallback(() => {
     soundEngine.stopPlayback();
@@ -257,12 +372,109 @@ export function App() {
     window.location.reload();
   }, []);
 
-  const handleSignOut = useCallback(() => {
+  const handleSignOut = useCallback(async () => {
     stopAudio();
+    if (supabase && authUser) {
+      await supabase.auth.signOut();
+    }
     localStorage.removeItem('soprolab_profile_name');
     setProfileName('Estudante');
+    setAuthUser(null);
+    setSubscription(null);
+    setRecoveryMode(false);
     setSignedOut(true);
-  }, [stopAudio]);
+  }, [stopAudio, authUser]);
+
+  const handlePasswordResetRequest = useCallback(async () => {
+    if (!supabase) return;
+    setAuthError(null);
+    setAuthMessage(null);
+    const email = authEmail.trim();
+    if (!email) {
+      setAuthError('Digite seu e-mail para receber o link de recuperação.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin,
+      });
+      if (error) {
+        setAuthError(error.message);
+      } else {
+        setAuthMessage('Link de recuperação enviado para o seu e-mail.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [authEmail]);
+
+  const handleUpdatePassword = useCallback(async () => {
+    if (!supabase) return;
+    setAuthError(null);
+    setAuthMessage(null);
+    if (newPassword.length < 6) {
+      setAuthError('A nova senha precisa ter pelo menos 6 caracteres.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        setAuthError(error.message);
+      } else {
+        setNewPassword('');
+        setRecoveryMode(false);
+        setAuthMessage('Senha atualizada com sucesso!');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [newPassword]);
+
+  const handleAuthSubmit = useCallback(
+    async (mode: 'signin' | 'signup') => {
+      if (!supabase) return;
+      setAuthError(null);
+      setAuthMessage(null);
+      setAuthLoading(true);
+      try {
+        const email = authEmail.trim();
+        if (!email || !authPassword) {
+          setAuthError('Preencha e-mail e senha.');
+          return;
+        }
+        if (mode === 'signin') {
+          const { error } = await supabase.auth.signInWithPassword({
+            email,
+            password: authPassword,
+          });
+          if (error) {
+            setAuthError(error.message);
+          } else {
+            setSignedOut(false);
+            setAuthPassword('');
+          }
+        } else {
+          const { data, error } = await supabase.auth.signUp({
+            email,
+            password: authPassword,
+          });
+          if (error) {
+            setAuthError(error.message);
+          } else if (data.session) {
+            setSignedOut(false);
+            setAuthPassword('');
+          } else {
+            setAuthMessage('Conta criada! Verifique seu e-mail para confirmar o acesso.');
+          }
+        }
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [authEmail, authPassword]
+  );
 
   const togglePracticeMode = useCallback(async () => {
     if (practiceMode) {
@@ -569,23 +781,31 @@ export function App() {
   const isFavorited = favoriteKeys.includes(currentItemKey);
 
   const handleMarkDone = () => {
+    const willComplete = !doneKeys.includes(currentItemKey);
     setDoneKeys((prev) => {
-      const next = prev.includes(currentItemKey)
-        ? prev.filter((k) => k !== currentItemKey)
-        : [...prev, currentItemKey];
+      const next = willComplete
+        ? [...prev, currentItemKey]
+        : prev.filter((k) => k !== currentItemKey);
       localStorage.setItem('soprolab_done_keys', JSON.stringify(next));
       return next;
     });
+    if (authUser) {
+      void setCloudProgressItem(authUser.id, currentItemKey, willComplete);
+    }
   };
 
   const handleToggleFavorite = () => {
+    const willFav = !favoriteKeys.includes(currentItemKey);
     setFavoriteKeys((prev) => {
-      const next = prev.includes(currentItemKey)
-        ? prev.filter((k) => k !== currentItemKey)
-        : [...prev, currentItemKey];
+      const next = willFav
+        ? [...prev, currentItemKey]
+        : prev.filter((k) => k !== currentItemKey);
       localStorage.setItem('soprolab_favorite_keys', JSON.stringify(next));
       return next;
     });
+    if (authUser) {
+      void setCloudFavoriteItem(authUser.id, currentItemKey, willFav);
+    }
   };
 
   useEffect(() => {
@@ -994,6 +1214,9 @@ export function App() {
                                 localStorage.setItem('soprolab_favorite_keys', JSON.stringify(next));
                                 return next;
                               });
+                              if (authUser) {
+                                void setCloudFavoriteItem(authUser.id, key, false);
+                              }
                             }}
                             title="Remover dos favoritos"
                             className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25 cursor-pointer shrink-0"
@@ -1085,6 +1308,9 @@ export function App() {
                           const val = e.target.value;
                           setProfileName(val);
                           localStorage.setItem('soprolab_profile_name', val);
+                          if (authUser) {
+                            void upsertCloudProfile(authUser.id, { display_name: val || 'Estudante' });
+                          }
                         }}
                         placeholder="Seu nome"
                         className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -1095,6 +1321,9 @@ export function App() {
                           onClick={() => {
                             setProfilePhoto(null);
                             localStorage.removeItem('soprolab_profile_photo');
+                            if (authUser) {
+                              void upsertCloudProfile(authUser.id, { avatar_url: null });
+                            }
                           }}
                           className="text-[11px] text-slate-400 hover:text-rose-300 cursor-pointer"
                         >
@@ -1126,6 +1355,9 @@ export function App() {
                         onClick={() => {
                           setDoneKeys([]);
                           localStorage.removeItem('soprolab_done_keys');
+                          if (authUser) {
+                            void clearCloudProgress(authUser.id);
+                          }
                         }}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer"
                       >
@@ -1134,6 +1366,120 @@ export function App() {
                       </button>
                     )}
                   </div>
+
+                  {isSupabaseConfigured && (
+                    <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                      {recoveryMode ? (
+                        <div className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-950/40 p-3">
+                          <div className="text-xs font-semibold text-indigo-200">
+                            Definir nova senha
+                          </div>
+                          <input
+                            type="password"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="Nova senha (mín. 6 caracteres)"
+                            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                          {authError && <p className="text-xs text-rose-300">{authError}</p>}
+                          <button
+                            type="button"
+                            disabled={authLoading}
+                            onClick={() => void handleUpdatePassword()}
+                            className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                          >
+                            Salvar nova senha
+                          </button>
+                        </div>
+                      ) : authUser ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="text-slate-400">Conta sincronizada (múltiplos acessos)</span>
+                            <span className="font-mono text-indigo-300 truncate">{authUser.email}</span>
+                          </div>
+                          {subscription && (
+                            <div className="flex items-center justify-between gap-2 text-xs rounded-xl bg-slate-800/70 px-3 py-2 border border-slate-700/70">
+                              <span className="text-slate-300 font-medium">
+                                {subscription.plan_type === 'lifetime'
+                                  ? 'Plano Vitalício'
+                                  : 'Assinatura Anual'}
+                              </span>
+                              <span
+                                className={`font-semibold ${
+                                  subscription.status === 'active'
+                                    ? 'text-emerald-400'
+                                    : 'text-rose-400'
+                                }`}
+                              >
+                                {subscription.status === 'active'
+                                  ? subscription.expires_at
+                                    ? `Ativo até ${new Date(subscription.expires_at).toLocaleDateString('pt-BR')}`
+                                    : 'Ativo (Vitalício)'
+                                  : subscription.status === 'refunded'
+                                  ? 'Reembolsado'
+                                  : 'Inativo'}
+                              </span>
+                            </div>
+                          )}
+                          {authMessage && <p className="text-xs text-emerald-300">{authMessage}</p>}
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="text-xs font-semibold text-slate-300">
+                            Entrar para sincronizar na nuvem
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="email"
+                              value={authEmail}
+                              onChange={(e) => setAuthEmail(e.target.value)}
+                              placeholder="E-mail"
+                              className="bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                            <input
+                              type="password"
+                              value={authPassword}
+                              onChange={(e) => setAuthPassword(e.target.value)}
+                              placeholder="Senha"
+                              className="bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                          {authError && (
+                            <p className="text-xs text-rose-300">{authError}</p>
+                          )}
+                          {authMessage && (
+                            <p className="text-xs text-emerald-300">{authMessage}</p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={authLoading}
+                              onClick={() => void handleAuthSubmit('signin')}
+                              className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                            >
+                              Entrar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={authLoading}
+                              onClick={() => void handleAuthSubmit('signup')}
+                              className="px-3.5 py-1.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold text-slate-200 cursor-pointer"
+                            >
+                              Criar conta
+                            </button>
+                            <button
+                              type="button"
+                              disabled={authLoading}
+                              onClick={() => void handlePasswordResetRequest()}
+                              className="ml-auto text-xs text-indigo-300 hover:text-indigo-200 underline cursor-pointer"
+                            >
+                              Esqueci minha senha
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
@@ -1145,7 +1491,7 @@ export function App() {
                     </button>
 
                     <button
-                      onClick={handleSignOut}
+                      onClick={() => void handleSignOut()}
                       className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rose-500/40 bg-rose-600/15 hover:bg-rose-600/25 text-xs font-semibold text-rose-200 transition-colors cursor-pointer"
                     >
                       <LogOut className="w-4 h-4" />
