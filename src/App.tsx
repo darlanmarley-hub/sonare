@@ -2022,7 +2022,8 @@ export function App() {
     </div>
   );
 
-  if (!isSupabaseConfigured) {
+  const requireAuthGate = import.meta.env.VITE_REQUIRE_AUTH === 'true';
+  if (!isSupabaseConfigured || !requireAuthGate) {
     return appContent;
   }
 
