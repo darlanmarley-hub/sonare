@@ -36,7 +36,7 @@ async function sendAccessEmailViaBrevo(params: {
   }
 
   const actionLink = linkData.properties.action_link;
-  const senderEmail = Deno.env.get('BREVO_SENDER_EMAIL') || 'no-reply@sonare.app';
+  const senderEmail = Deno.env.get('BREVO_SENDER_EMAIL') || 'contato@darlanmarley.com';
   const senderName = Deno.env.get('BREVO_SENDER_NAME') || 'Sonare';
   const planLabel = planoId === 'vitalicio' ? 'Acesso Vitalício' : 'Assinatura Anual';
 
