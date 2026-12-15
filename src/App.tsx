@@ -1101,7 +1101,7 @@ export function App() {
         <>
           <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-24 sm:pb-28 space-y-2.5 sm:space-y-3">
             {homeTab === 'folders' && showInstallCard && (
-              <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-3.5 sm:p-4 mt-1 mb-4 space-y-2.5">
+              <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-3.5 sm:p-4 mt-2 mb-8 sm:mb-10 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-xs text-slate-300 leading-relaxed">
                     Adicione o <strong className="text-white">Sonare</strong> à tela inicial do seu celular para acessar mais rápido como um aplicativo.
