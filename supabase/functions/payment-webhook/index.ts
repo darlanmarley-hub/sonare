@@ -204,7 +204,6 @@ Deno.serve(async (req) => {
         .from('user_plans')
         .select('id')
         .eq('user_id', user.id)
-        .order('updated_at', { ascending: false })
         .limit(1)
         .maybeSingle();
 
@@ -213,7 +212,6 @@ Deno.serve(async (req) => {
         plano_id: planoId,
         status: isRefund ? 'reembolsado' : 'cancelado',
         syncpay_transaction_id: txId,
-        updated_at: now.toISOString(),
       };
 
       const { error: planErr } = existingPlan
@@ -230,7 +228,6 @@ Deno.serve(async (req) => {
         .from('user_plans')
         .select('id')
         .eq('user_id', user.id)
-        .order('updated_at', { ascending: false })
         .limit(1)
         .maybeSingle();
 
@@ -241,7 +238,6 @@ Deno.serve(async (req) => {
         data_final: dataFinal,
         status: 'ativo',
         syncpay_transaction_id: txId,
-        updated_at: now.toISOString(),
       };
 
       const { error: planErr } = existingPlan
@@ -293,7 +289,12 @@ Deno.serve(async (req) => {
       }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Internal error';
+    const message =
+      err instanceof Error
+        ? err.message
+        : err && typeof err === 'object' && 'message' in err
+        ? String((err as { message: unknown }).message)
+        : JSON.stringify(err);
     if (rawEventId) {
       await admin
         .from('webhook_raw_events')

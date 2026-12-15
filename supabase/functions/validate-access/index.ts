@@ -122,7 +122,6 @@ Deno.serve(async (req) => {
       .from('user_plans')
       .select('plano_id, status, data_final')
       .eq('user_id', user.id)
-      .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle();
 
@@ -176,10 +175,16 @@ Deno.serve(async (req) => {
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (err) {
+    const errMsg =
+      err instanceof Error
+        ? err.message
+        : err && typeof err === 'object' && 'message' in err
+        ? String((err as { message: unknown }).message)
+        : JSON.stringify(err);
     return new Response(
       JSON.stringify({
         ok: false,
-        error: err instanceof Error ? err.message : 'Erro interno ao validar acesso.',
+        error: errMsg || 'Erro interno ao validar acesso.',
       }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
