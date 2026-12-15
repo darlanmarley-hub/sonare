@@ -24,7 +24,6 @@ interface GreennOrGenericPayload {
   plano_id?: string;
   order_id?: string;
   transaction_id?: string;
-  syncpay_transaction_id?: string;
   provider?: string;
 }
 
@@ -278,7 +277,6 @@ Deno.serve(async (req) => {
       payload.sale?.transaction_code ??
         payload.sale?.id ??
         payload.contract?.id ??
-        payload.syncpay_transaction_id ??
         payload.transaction_id ??
         payload.order_id ??
         ''
@@ -298,7 +296,7 @@ Deno.serve(async (req) => {
         user_id: user.id,
         plano_id: planoId,
         status: isRefund ? 'reembolsado' : 'cancelado',
-        syncpay_transaction_id: txId,
+        greenn_transaction_id: txId,
       };
 
       const { error: planErr } = existingPlan
@@ -343,7 +341,7 @@ Deno.serve(async (req) => {
       data_inicio: now.toISOString(),
       data_final: dataFinal,
       status: 'ativo',
-      syncpay_transaction_id: txId,
+      greenn_transaction_id: txId,
     };
 
     const { error: planErr } = existingPlan

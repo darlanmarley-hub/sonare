@@ -41,13 +41,13 @@ create table if not exists public.user_plans (
   status text not null default 'ativo' check (status in ('ativo', 'reembolsado', 'cancelado', 'expirado')),
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now()),
-  syncpay_transaction_id text,
+  greenn_transaction_id text,
   constraint user_plans_user_unique unique (user_id)
 );
 
-create index if not exists user_plans_syncpay_tx_idx
-  on public.user_plans (syncpay_transaction_id)
-  where syncpay_transaction_id is not null;
+create index if not exists user_plans_greenn_tx_idx
+  on public.user_plans (greenn_transaction_id)
+  where greenn_transaction_id is not null;
 
 alter table public.user_plans enable row level security;
 
@@ -99,7 +99,7 @@ grant select, insert, update, delete on public.user_sessions to authenticated;
 
 create table if not exists public.webhook_raw_events (
   id uuid primary key default gen_random_uuid(),
-  provider text not null default 'syncpay',
+  provider text not null default 'greenn',
   event_type text,
   payload jsonb not null,
   processed boolean not null default false,
