@@ -118,14 +118,26 @@ Deno.serve(async (req) => {
   let rawEventId: string | null = null;
 
   try {
+    const payload = (await req.json()) as GreennOrGenericPayload & {
+      token?: string;
+      hottok?: string;
+    };
+
     const expectedSecret =
       Deno.env.get('GREENN_WEBHOOK_TOKEN') || Deno.env.get('WEBHOOK_SECRET');
     const urlParams = new URL(req.url).searchParams;
+    const authHeader = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
     const incomingSecret =
       req.headers.get('x-webhook-token') ||
+      req.headers.get('x-greenn-token') ||
+      req.headers.get('x-hottok') ||
       req.headers.get('x-webhook-secret') ||
+      authHeader ||
       urlParams.get('token') ||
-      urlParams.get('secret');
+      urlParams.get('secret') ||
+      urlParams.get('hottok') ||
+      payload.token ||
+      payload.hottok;
 
     if (expectedSecret && incomingSecret !== expectedSecret) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
@@ -133,8 +145,6 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
-
-    const payload = (await req.json()) as GreennOrGenericPayload;
     const isGreenn = Boolean(
       payload.client || payload.sale || payload.currentStatus || payload.contract
     );
