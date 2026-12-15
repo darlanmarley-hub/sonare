@@ -20,6 +20,8 @@ import {
   Play,
   Printer,
   RefreshCw,
+  Share,
+  Smartphone,
   Sparkles,
   Square,
   Trash2,
@@ -149,6 +151,11 @@ export function App() {
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [installHelp, setInstallHelp] = useState<'android' | 'ios' | null>(null);
+  const deferredInstallPromptRef = useRef<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
 
   const bpmHoldTimerRef = useRef<number | null>(null);
   const skipNextStopRef = useRef<boolean>(false);
@@ -929,6 +936,30 @@ export function App() {
   };
 
   useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      deferredInstallPromptRef.current = e as unknown as {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+      };
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
+
+  const handleAndroidInstall = useCallback(async () => {
+    const promptEv = deferredInstallPromptRef.current;
+    if (promptEv) {
+      await promptEv.prompt();
+      await promptEv.userChoice;
+      deferredInstallPromptRef.current = null;
+      setInstallHelp(null);
+      return;
+    }
+    setInstallHelp((prev) => (prev === 'android' ? null : 'android'));
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -999,33 +1030,33 @@ export function App() {
   };
 
   const appContent = (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Bar */}
-      <header className="no-print border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-20 pt-3 pb-1 sm:py-0">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 min-h-16 flex items-center justify-between gap-4">
+      <header className="no-print border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-20 py-2 sm:py-0">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 min-h-12 sm:min-h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div
             onClick={() => {
               stopAudio();
               setView('folders');
             }}
-            className="flex items-center gap-3 cursor-pointer"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 cursor-pointer"
           >
             <img
               src="/pwa-192x192.png"
               alt="Sonare"
-              className="w-9 h-9 rounded-xl object-cover shadow-lg shadow-indigo-600/25 shrink-0"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover shadow-lg shadow-indigo-600/25 shrink-0"
             />
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-white leading-none">
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-none">
                 Sonare
               </h1>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 truncate">
                 Sua prática. Sua evolução. Sua música
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 border border-slate-700/70 text-xs font-medium text-amber-300">
               <Flame className="w-3.5 h-3.5 text-amber-400" />
               <span>{completedCount} concluídos</span>
@@ -1035,7 +1066,7 @@ export function App() {
               aria-label="Instrumento"
               value={instrumentId}
               onChange={(e) => handleInstrumentChange(e.target.value as InstrumentId)}
-              className="bg-slate-800 border border-slate-700 text-slate-100 text-sm rounded-lg px-3 py-1.5 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm rounded-lg px-2 sm:px-3 py-1.5 max-w-[132px] sm:max-w-none font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               {INSTRUMENT_LIST.map((inst) => (
                 <option key={inst.id} value={inst.id}>
@@ -1060,7 +1091,53 @@ export function App() {
       {/* VIEW 1: PÁGINA INICIAL (PASTAS / ESTATÍSTICAS / FAVORITOS / PERFIL) */}
       {view === 'folders' && (
         <>
-          <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-28 space-y-3">
+          <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-24 sm:pb-28 space-y-2.5 sm:space-y-3">
+            {homeTab === 'folders' && (
+              <div className="space-y-2 pb-1">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleAndroidInstall()}
+                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                      installHelp === 'android'
+                        ? 'bg-emerald-600 border-emerald-500 text-white'
+                        : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="truncate">Tela inicial Android</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInstallHelp((prev) => (prev === 'ios' ? null : 'ios'))
+                    }
+                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                      installHelp === 'ios'
+                        ? 'bg-indigo-600 border-indigo-500 text-white'
+                        : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <Share className="w-4 h-4 text-indigo-400 shrink-0" />
+                    <span className="truncate">Tela inicial iOS</span>
+                  </button>
+                </div>
+
+                {installHelp === 'android' && (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/50 px-3.5 py-2.5 text-xs text-emerald-100 leading-relaxed">
+                    <strong>Android (Chrome):</strong> toque nos 3 pontinhos (<strong>⋮</strong>) no canto superior direito e escolha <strong>Adicionar à tela inicial</strong> ou <strong>Instalar aplicativo</strong>.
+                  </div>
+                )}
+
+                {installHelp === 'ios' && (
+                  <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/50 px-3.5 py-2.5 text-xs text-indigo-100 leading-relaxed">
+                    <strong>iPhone / iPad (Safari):</strong> toque no ícone de compartilhar (<strong>↑</strong>) na barra do navegador e selecione <strong>Adicionar à Tela de Início</strong>.
+                  </div>
+                )}
+              </div>
+            )}
+
             {homeTab === 'folders' &&
               LESSONS.map((ls) => {
             const isOpen = expandedFolder === ls.id;
