@@ -31,6 +31,7 @@ import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { midiToPtName, PitchDetector } from './audio/pitchDetector';
 import { soundEngine } from './audio/soundEngine';
 import { FullLessonSheet } from './components/FullLessonSheet';
+import { AuthGate } from './components/AuthGate';
 import { SheetMusic } from './components/SheetMusic';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
@@ -137,6 +138,7 @@ export function App() {
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [signedOut, setSignedOut] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<SupabaseUser | null>(null);
+  const [authInitializing, setAuthInitializing] = useState<boolean>(() => isSupabaseConfigured);
   const [subscription, setSubscription] = useState<CloudSubscription | null>(null);
   const [recoveryMode, setRecoveryMode] = useState<boolean>(false);
   const [newPassword, setNewPassword] = useState<string>('');
@@ -315,6 +317,7 @@ export function App() {
       if (!mounted) return;
       const user = data.session?.user ?? null;
       setAuthUser(user);
+      setAuthInitializing(false);
       if (user) {
         setSignedOut(false);
         void hydrateFromCloud(user);
@@ -882,7 +885,7 @@ export function App() {
     }
   };
 
-  return (
+  const appContent = (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Bar */}
       <header className="no-print border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-20 pt-3 pb-1 sm:py-0">
@@ -1961,6 +1964,35 @@ export function App() {
         </main>
       )}
     </div>
+  );
+
+  if (!isSupabaseConfigured) {
+    return appContent;
+  }
+
+  return (
+    <AuthGate
+      loadingInitial={authInitializing}
+      isAuthenticated={Boolean(authUser)}
+      recoveryMode={recoveryMode}
+      subscription={subscription}
+      email={authEmail}
+      password={authPassword}
+      newPassword={newPassword}
+      authLoading={authLoading}
+      authError={authError}
+      authMessage={authMessage}
+      onEmailChange={setAuthEmail}
+      onPasswordChange={setAuthPassword}
+      onNewPasswordChange={setNewPassword}
+      onSignIn={() => void handleAuthSubmit('signin')}
+      onSignUp={() => void handleAuthSubmit('signup')}
+      onResetPassword={() => void handlePasswordResetRequest()}
+      onUpdatePassword={() => void handleUpdatePassword()}
+      onSignOut={() => void handleSignOut()}
+    >
+      {appContent}
+    </AuthGate>
   );
 }
 
