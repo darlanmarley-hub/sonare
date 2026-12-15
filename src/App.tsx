@@ -28,6 +28,7 @@ import {
   User,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { midiToPtName, PitchDetector } from './audio/pitchDetector';
@@ -152,6 +153,13 @@ export function App() {
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [installHelp, setInstallHelp] = useState<'android' | 'ios' | null>(null);
+  const [showInstallCard, setShowInstallCard] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('soprolab_hide_install_card') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const deferredInstallPromptRef = useRef<{
     prompt: () => Promise<void>;
     userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -1092,8 +1100,30 @@ export function App() {
       {view === 'folders' && (
         <>
           <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-24 sm:pb-28 space-y-2.5 sm:space-y-3">
-            {homeTab === 'folders' && (
-              <div className="space-y-2 pb-1">
+            {homeTab === 'folders' && showInstallCard && (
+              <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-3.5 sm:p-4 mt-1 mb-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Adicione o <strong className="text-white">Sonare</strong> à tela inicial do seu celular para acessar mais rápido como um aplicativo.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowInstallCard(false);
+                      try {
+                        localStorage.setItem('soprolab_hide_install_card', '1');
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    title="Fechar"
+                    aria-label="Fechar aviso de instalação"
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
@@ -1101,7 +1131,7 @@ export function App() {
                     className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                       installHelp === 'android'
                         ? 'bg-emerald-600 border-emerald-500 text-white'
-                        : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:bg-slate-800'
+                        : 'bg-slate-900 border-slate-700/80 text-slate-200 hover:bg-slate-800'
                     }`}
                   >
                     <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -1116,7 +1146,7 @@ export function App() {
                     className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                       installHelp === 'ios'
                         ? 'bg-indigo-600 border-indigo-500 text-white'
-                        : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:bg-slate-800'
+                        : 'bg-slate-900 border-slate-700/80 text-slate-200 hover:bg-slate-800'
                     }`}
                   >
                     <Share className="w-4 h-4 text-indigo-400 shrink-0" />
