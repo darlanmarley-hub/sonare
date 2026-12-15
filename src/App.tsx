@@ -423,12 +423,53 @@ export function App() {
 
   const handleValidatePurchaseEmail = useCallback(
     async (purchaseEmail: string) => {
-      await handlePasswordResetRequest(
-        purchaseEmail,
-        'E-mail de validação enviado! Verifique sua caixa de entrada para definir sua senha e acessar.'
-      );
+      if (!supabase) return;
+      const email = purchaseEmail.trim().toLowerCase();
+      if (!email) {
+        setAuthError('Informe o e-mail usado na compra.');
+        return;
+      }
+
+      setAuthError(null);
+      setAuthMessage(null);
+      setAuthLoading(true);
+
+      try {
+        const { data, error } = await supabase.functions.invoke('validate-access', {
+          body: { email, redirectTo: window.location.origin },
+        });
+
+        if (!error && data?.ok) {
+          setAuthMessage(
+            'E-mail de validação enviado pela Brevo! Verifique sua caixa de entrada para criar sua senha e entrar.'
+          );
+          return;
+        }
+
+        const serverError =
+          typeof data?.error === 'string' ? data.error : null;
+
+        if (serverError) {
+          setAuthError(serverError);
+          return;
+        }
+
+        // Fallback to standard Supabase recovery email if Edge Function is not deployed yet
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+        });
+        if (resetErr) {
+          setAuthError(resetErr.message);
+        } else {
+          setAuthMessage(
+            'E-mail de validação enviado! Verifique sua caixa de entrada para criar sua senha e entrar.'
+          );
+        }
+      } finally {
+        setAuthLoading(false);
+      }
     },
-    [handlePasswordResetRequest]
+    []
   );
 
   const handleUpdatePassword = useCallback(async () => {

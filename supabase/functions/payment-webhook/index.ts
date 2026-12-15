@@ -4,6 +4,7 @@
 // Deploy: supabase functions deploy payment-webhook --no-verify-jwt
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { sendAccessEmailViaBrevo } from '../_shared/brevo.ts';
 
 interface WebhookPayload {
   event?: string;
@@ -107,9 +108,6 @@ Deno.serve(async (req) => {
         },
         { onConflict: 'id' }
       );
-
-      // Send password setup email (or Brevo welcome email if configured)
-      await admin.auth.resetPasswordForEmail(email);
     }
 
     if (!user) {
@@ -167,24 +165,13 @@ Deno.serve(async (req) => {
           { onConflict: 'user_id' }
         );
 
-      const brevoKey = Deno.env.get('BREVO_API_KEY');
-      if (brevoKey) {
-        await fetch('https://api.brevo.com/v3/smtp/email', {
-          method: 'POST',
-          headers: {
-            'api-key': brevoKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            sender: { name: 'Sonare', email: Deno.env.get('BREVO_SENDER_EMAIL') || 'no-reply@sonare.app' },
-            to: [{ email, name: payload.name || 'Estudante' }],
-            subject: 'Seu acesso ao Sonare foi liberado!',
-            htmlContent: `<p>Olá ${payload.name || 'Estudante'},</p><p>Seu plano <strong>${
-              planoId === 'vitalicio' ? 'Vitalício' : 'Anual'
-            }</strong> no <strong>Sonare</strong> está ativo! Use seu e-mail (${email}) e o link enviado para definir sua senha e acessar.</p>`,
-          }),
-        });
-      }
+      await sendAccessEmailViaBrevo({
+        admin,
+        email,
+        name: payload.name || 'Estudante',
+        planoId,
+        redirectTo: Deno.env.get('APP_URL') || undefined,
+      });
     }
 
     if (rawEventId) {
