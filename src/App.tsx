@@ -1040,7 +1040,7 @@ export function App() {
   const appContent = (
     <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Bar */}
-      <header className="no-print border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-20 py-2 sm:py-0">
+      <header className="no-print border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-20 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 sm:py-0">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 min-h-12 sm:min-h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div
             onClick={() => {

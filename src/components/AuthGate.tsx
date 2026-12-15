@@ -85,7 +85,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     };
 
     return (
-      <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+      <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
           <div className="flex items-center gap-3">
             <img src="/pwa-192x192.png" alt="Sonare" className="w-10 h-10 rounded-xl" />
@@ -161,7 +161,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
   if (isAuthenticated && kickedByOtherDevice && onReconnectHere) {
     return (
-      <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+      <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-md bg-slate-900 border border-amber-500/30 rounded-2xl p-6 space-y-4 shadow-2xl text-center">
           <img
             src="/pwa-192x192.png"
@@ -200,7 +200,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+      <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-md space-y-4">
           {/* Topo: Bem-vindo ao aplicativo web Sonare */}
           <div className="text-center space-y-2.5">
@@ -342,7 +342,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
   if (isBlockedPlan) {
     return (
-      <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+      <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-sm bg-slate-900 border border-rose-500/30 rounded-2xl p-6 space-y-4 text-center shadow-2xl">
           <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
           <div className="space-y-1">
