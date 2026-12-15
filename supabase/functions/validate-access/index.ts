@@ -15,8 +15,16 @@ async function sendAccessEmailViaBrevo(params: {
   name?: string;
   planoId?: 'anual' | 'vitalicio';
   redirectTo?: string;
+  mode?: 'welcome' | 'recovery';
 }): Promise<{ ok: boolean; status?: number; error?: string }> {
-  const { admin, email, name = 'Estudante', planoId = 'anual', redirectTo } = params;
+  const {
+    admin,
+    email,
+    name = 'Estudante',
+    planoId = 'anual',
+    redirectTo,
+    mode = 'welcome',
+  } = params;
   const brevoKey = Deno.env.get('BREVO_API_KEY');
   if (!brevoKey) {
     return { ok: false, error: 'BREVO_API_KEY not configured' };
@@ -40,6 +48,19 @@ async function sendAccessEmailViaBrevo(params: {
   const senderName = Deno.env.get('BREVO_SENDER_NAME') || 'Sonare';
   const planLabel = planoId === 'vitalicio' ? 'Acesso Vitalício' : 'Assinatura Anual';
 
+  const isRecovery = mode === 'recovery';
+  const subject = isRecovery
+    ? 'Recuperação de senha — Sonare'
+    : 'Valide seu acesso e crie sua senha no Sonare';
+  const heading = isRecovery ? 'Redefinir sua senha' : 'Bem-vindo ao Sonare!';
+  const intro = isRecovery
+    ? `Olá <strong>${name}</strong>, recebemos uma solicitação para redefinir a senha da sua conta no <strong>Sonare</strong>.`
+    : `Olá <strong>${name}</strong>, seu acesso (${planLabel}) está liberado.`;
+  const ctaPrompt = isRecovery
+    ? 'Clique no botão abaixo para criar uma nova senha e acessar o aplicativo:'
+    : 'Clique no botão abaixo para validar seu acesso, criar sua senha e entrar no aplicativo:';
+  const ctaLabel = isRecovery ? 'Criar nova senha' : 'Validar acesso e criar senha';
+
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: {
@@ -49,18 +70,18 @@ async function sendAccessEmailViaBrevo(params: {
     body: JSON.stringify({
       sender: { name: senderName, email: senderEmail },
       to: [{ email, name }],
-      subject: 'Valide seu acesso e crie sua senha no Sonare',
+      subject,
       htmlContent: `
         <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
-          <h2 style="margin: 0 0 12px; color: #ffffff;">Bem-vindo ao Sonare!</h2>
+          <h2 style="margin: 0 0 12px; color: #ffffff;">${heading}</h2>
           <p style="margin: 0 0 12px; color: #cbd5e1; font-size: 14px; line-height: 1.5;">
-            Olá <strong>${name}</strong>, seu acesso (${planLabel}) está liberado.
+            ${intro}
           </p>
           <p style="margin: 0 0 20px; color: #cbd5e1; font-size: 14px; line-height: 1.5;">
-            Clique no botão abaixo para validar seu acesso, criar sua senha e entrar no aplicativo:
+            ${ctaPrompt}
           </p>
           <a href="${actionLink}" style="display: inline-block; padding: 12px 22px; background: #10b981; color: #ffffff; text-decoration: none; border-radius: 10px; font-weight: bold; font-size: 14px;">
-            Validar acesso e criar senha
+            ${ctaLabel}
           </a>
           <p style="margin: 20px 0 0; color: #94a3b8; font-size: 12px;">
             Se o botão não abrir, copie e cole este link no navegador:<br />
@@ -85,9 +106,10 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { email: rawEmail, redirectTo } = (await req.json()) as {
+    const { email: rawEmail, redirectTo, mode } = (await req.json()) as {
       email?: string;
       redirectTo?: string;
+      mode?: 'welcome' | 'recovery';
     };
     const email = rawEmail?.trim().toLowerCase();
 
@@ -154,6 +176,7 @@ Deno.serve(async (req) => {
       name: displayName,
       planoId: planRow.plano_id as 'anual' | 'vitalicio',
       redirectTo,
+      mode: mode === 'recovery' ? 'recovery' : 'welcome',
     });
 
     if (!brevoResult.ok) {
@@ -179,8 +202,8 @@ Deno.serve(async (req) => {
       err instanceof Error
         ? err.message
         : err && typeof err === 'object' && 'message' in err
-        ? String((err as { message: unknown }).message)
-        : JSON.stringify(err);
+          ? String((err as { message: unknown }).message)
+          : JSON.stringify(err);
     return new Response(
       JSON.stringify({
         ok: false,

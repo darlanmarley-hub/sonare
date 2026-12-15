@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { CheckCircle2, KeyRound, Lock, LogOut, Mail, ShieldAlert } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, LogOut, Mail, ShieldAlert } from 'lucide-react';
 import type { CloudSubscription } from '../lib/supabaseSync';
 
 interface AuthGateProps {
   loadingInitial: boolean;
   isAuthenticated: boolean;
+  kickedByOtherDevice?: boolean;
+  kickedEmail?: string | null;
   recoveryMode: boolean;
   subscription: CloudSubscription | null;
   email: string;
@@ -17,7 +19,7 @@ interface AuthGateProps {
   onPasswordChange: (value: string) => void;
   onNewPasswordChange: (value: string) => void;
   onSignIn: () => void;
-  onValidatePurchaseEmail: (purchaseEmail: string) => Promise<void>;
+  onReconnectHere?: () => void;
   onResetPassword: (recoveryEmail: string) => Promise<void>;
   onUpdatePassword: () => void;
   onSignOut: () => void;
@@ -35,6 +37,8 @@ interface AuthGateProps {
 export const AuthGate: React.FC<AuthGateProps> = ({
   loadingInitial,
   isAuthenticated,
+  kickedByOtherDevice = false,
+  kickedEmail = null,
   recoveryMode,
   subscription,
   email,
@@ -47,17 +51,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   onPasswordChange,
   onNewPasswordChange,
   onSignIn,
-  onValidatePurchaseEmail,
+  onReconnectHere,
   onResetPassword,
   onUpdatePassword,
   onSignOut,
   children,
 }) => {
   const [mountTimeMs] = useState<number>(() => Date.now());
-  const [showValidateBox, setShowValidateBox] = useState<boolean>(false);
-  const [purchaseEmail, setPurchaseEmail] = useState<string>('');
   const [showForgotBox, setShowForgotBox] = useState<boolean>(false);
   const [forgotEmail, setForgotEmail] = useState<string>('');
+  const [confirmPassword, setConfirmPassword] = useState<string>('');
+  const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
+  const [showLoginPassword, setShowLoginPassword] = useState<boolean>(false);
+  const [localError, setLocalError] = useState<string | null>(null);
 
   if (loadingInitial) {
     return (
@@ -68,6 +75,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   }
 
   if (recoveryMode) {
+    const handleSavePassword = () => {
+      if (newPassword !== confirmPassword) {
+        setLocalError('As senhas não coincidem. Digite a mesma senha nos dois campos.');
+        return;
+      }
+      setLocalError(null);
+      onUpdatePassword();
+    };
+
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
@@ -79,24 +95,103 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
           </div>
 
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => onNewPasswordChange(e.target.value)}
-            placeholder="Nova senha (mín. 6 caracteres)"
-            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          />
+          <div className="space-y-3">
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <input
+                type={showNewPassword ? 'text' : 'password'}
+                value={newPassword}
+                onChange={(e) => {
+                  setLocalError(null);
+                  onNewPasswordChange(e.target.value);
+                }}
+                placeholder="Nova senha (mín. 6 caracteres)"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((v) => !v)}
+                aria-label={showNewPassword ? 'Ocultar senha' : 'Ver senha'}
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
 
-          {authError && <p className="text-xs text-rose-300">{authError}</p>}
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <input
+                type={showConfirmPassword ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => {
+                  setLocalError(null);
+                  setConfirmPassword(e.target.value);
+                }}
+                placeholder="Repetir nova senha"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((v) => !v)}
+                aria-label={showConfirmPassword ? 'Ocultar senha' : 'Ver senha'}
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {(localError || authError) && (
+            <p className="text-xs text-rose-300">{localError || authError}</p>
+          )}
           {authMessage && <p className="text-xs text-emerald-300">{authMessage}</p>}
 
           <button
             type="button"
             disabled={authLoading}
-            onClick={onUpdatePassword}
+            onClick={handleSavePassword}
             className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer"
           >
             Salvar nova senha
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && kickedByOtherDevice && onReconnectHere) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-slate-900 border border-amber-500/30 rounded-2xl p-6 space-y-4 shadow-2xl text-center">
+          <img
+            src="/pwa-192x192.png"
+            alt="Sonare"
+            className="w-12 h-12 rounded-2xl mx-auto shadow-lg shadow-indigo-600/25"
+          />
+          <div className="space-y-1">
+            <h1 className="text-base font-bold text-white">
+              Conectado em outro dispositivo
+            </h1>
+            <p className="text-xs text-slate-400">
+              Sua conta{kickedEmail ? ` (${kickedEmail})` : ''} está ativa em outro aparelho no momento.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={authLoading}
+            onClick={onReconnectHere}
+            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-semibold text-white transition-colors cursor-pointer shadow-md"
+          >
+            Entrar neste dispositivo agora
+          </button>
+
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="w-full py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
+          >
+            Sair / usar outra conta
           </button>
         </div>
       </div>
@@ -119,67 +214,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </h1>
           </div>
 
-          {/* Caixa 1: Primeiro acesso ou comprou agora? (ou Já possui login e senha? quando em validação) */}
+          {/* Caixa 1: Acesse sua conta / Faça login para acessar */}
           {!showForgotBox && (
-          <div className="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-4 space-y-3 shadow-xl">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-sm font-medium text-slate-200">
-                {showValidateBox
-                  ? 'Já possui login e senha?'
-                  : 'Primeiro acesso ou comprou agora?'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowValidateBox((v) => !v)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-colors cursor-pointer shrink-0 shadow-sm ${
-                  showValidateBox
-                    ? 'bg-indigo-600 hover:bg-indigo-500'
-                    : 'bg-emerald-600 hover:bg-emerald-500'
-                }`}
-              >
-                {showValidateBox ? 'Faça login' : 'Valide seu acesso aqui'}
-              </button>
-            </div>
-
-            {showValidateBox && (
-              <div className="pt-3 border-t border-slate-800 space-y-2.5">
-                <div>
-                  <h2 className="text-sm font-bold text-white">Valide seu acesso aqui</h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Informe o e-mail usado na compra para validar o seu acesso
-                  </p>
-                </div>
-
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-                  <input
-                    type="email"
-                    value={purchaseEmail}
-                    onChange={(e) => setPurchaseEmail(e.target.value)}
-                    placeholder="E-mail usado na compra"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                {authError && <p className="text-xs text-rose-300">{authError}</p>}
-                {authMessage && <p className="text-xs text-emerald-300">{authMessage}</p>}
-
-                <button
-                  type="button"
-                  disabled={authLoading}
-                  onClick={() => void onValidatePurchaseEmail(purchaseEmail)}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-semibold text-white transition-colors cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Validar e-mail de compra</span>
-                </button>
-              </div>
-            )}
-          </div>
-          )}
-
-          {/* Caixa 2: Acesse sua conta / Faça login para acessar (oculta quando Valide seu acesso aqui ou Esqueceu a senha está aberto) */}
-          {!showValidateBox && !showForgotBox && (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
             <div>
               <h2 className="text-base font-bold text-white">Acesse sua conta</h2>
@@ -201,12 +237,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
                 <input
-                  type="password"
+                  type={showLoginPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => onPasswordChange(e.target.value)}
                   placeholder="Senha"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPassword((v) => !v)}
+                  aria-label={showLoginPassword ? 'Ocultar senha' : 'Ver senha'}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 

@@ -62,18 +62,56 @@ export async function fetchCloudState(userId: string): Promise<CloudState | null
   };
 }
 
-export async function registerUserSession(userId: string): Promise<void> {
-  if (!supabase) return;
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const deviceLabel = /Android|iPhone|iPad|Mobile/i.test(ua) ? 'Celular' : 'Computador';
-  await supabase.from('user_sessions').upsert(
-    {
-      user_id: userId,
-      device_label: deviceLabel,
-      last_seen_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id,device_label' }
-  );
+const SESSION_TAG_KEY = 'soprolab_session_tag';
+
+export function getOrCreateLocalSessionTag(forceNew = false): string {
+  if (typeof window === 'undefined') return 'server';
+  if (!forceNew) {
+    const existing = localStorage.getItem(SESSION_TAG_KEY);
+    if (existing) return existing;
+  }
+  const ua = navigator.userAgent || '';
+  const device = /Android|iPhone|iPad|Mobile/i.test(ua) ? 'Dispositivo' : 'Computador';
+  const rand =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const tag = `${device}:${rand}`;
+  localStorage.setItem(SESSION_TAG_KEY, tag);
+  return tag;
+}
+
+export async function claimSingleActiveSession(
+  userId: string,
+  forceNew = false
+): Promise<string> {
+  const tag = getOrCreateLocalSessionTag(forceNew);
+  if (!supabase) return tag;
+
+  await supabase.from('user_sessions').delete().eq('user_id', userId);
+  await supabase.from('user_sessions').insert({
+    user_id: userId,
+    device_label: tag,
+    last_seen_at: new Date().toISOString(),
+  });
+  return tag;
+}
+
+export async function isCurrentSessionStillActive(userId: string): Promise<boolean> {
+  if (!supabase) return true;
+  const localTag = localStorage.getItem(SESSION_TAG_KEY);
+  if (!localTag) return true;
+
+  const { data, error } = await supabase
+    .from('user_sessions')
+    .select('device_label')
+    .eq('user_id', userId)
+    .order('last_seen_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error || !data) return true;
+  return data.device_label === localTag;
 }
 
 export async function upsertCloudProfile(

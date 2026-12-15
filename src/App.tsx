@@ -35,10 +35,11 @@ import { AuthGate } from './components/AuthGate';
 import { SheetMusic } from './components/SheetMusic';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
+  claimSingleActiveSession,
   clearCloudProgress,
   fetchCloudState,
+  isCurrentSessionStillActive,
   mergeLocalIntoCloud,
-  registerUserSession,
   setCloudFavoriteItem,
   setCloudProgressItem,
   upsertCloudProfile,
@@ -139,6 +140,7 @@ export function App() {
   const [signedOut, setSignedOut] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<SupabaseUser | null>(null);
   const [authInitializing, setAuthInitializing] = useState<boolean>(() => isSupabaseConfigured);
+  const [kickedByOtherDevice, setKickedByOtherDevice] = useState<boolean>(false);
   const [subscription, setSubscription] = useState<CloudSubscription | null>(null);
   const [recoveryMode, setRecoveryMode] = useState<boolean>(false);
   const [newPassword, setNewPassword] = useState<string>('');
@@ -253,6 +255,17 @@ export function App() {
     e.target.value = '';
   }, [authUser]);
 
+  const claimingSessionRef = useRef<boolean>(false);
+
+  const stopAudio = useCallback(() => {
+    soundEngine.stopPlayback();
+    setIsPlaying(false);
+    setActiveNote(null);
+    setActiveFullNote(null);
+    setWrongFeedback(null);
+    wrongStreakRef.current = 0;
+  }, []);
+
   const hydrateFromCloud = useCallback(async (user: SupabaseUser) => {
     const localDone = (() => {
       try {
@@ -271,10 +284,24 @@ export function App() {
       }
     })();
 
-    await Promise.all([
-      mergeLocalIntoCloud(user.id, localDone, localFavs),
-      registerUserSession(user.id),
-    ]);
+    const shouldClaimNew = claimingSessionRef.current;
+    claimingSessionRef.current = false;
+
+    if (shouldClaimNew) {
+      await claimSingleActiveSession(user.id, true);
+      setKickedByOtherDevice(false);
+    } else {
+      const stillActive = await isCurrentSessionStillActive(user.id);
+      if (!stillActive) {
+        stopAudio();
+        setKickedByOtherDevice(true);
+        return;
+      }
+      setKickedByOtherDevice(false);
+      await claimSingleActiveSession(user.id, false);
+    }
+
+    await mergeLocalIntoCloud(user.id, localDone, localFavs);
     const cloud = await fetchCloudState(user.id);
     if (!cloud) return;
 
@@ -307,7 +334,7 @@ export function App() {
         instrument_id: (localStorage.getItem('soprolab_instrument') as InstrumentId) || 'clarinet',
       });
     }
-  }, []);
+  }, [stopAudio]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -346,6 +373,64 @@ export function App() {
     };
   }, [hydrateFromCloud]);
 
+  const kickDuplicateSession = useCallback(() => {
+    stopAudio();
+    setKickedByOtherDevice(true);
+  }, [stopAudio]);
+
+  const handleReconnectHere = useCallback(async () => {
+    if (!authUser) return;
+    setAuthLoading(true);
+    try {
+      await claimSingleActiveSession(authUser.id, true);
+      setKickedByOtherDevice(false);
+      void hydrateFromCloud(authUser);
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [authUser, hydrateFromCloud]);
+
+  useEffect(() => {
+    if (!supabase || !authUser || kickedByOtherDevice) return;
+    const sb = supabase;
+    let active = true;
+
+    const verifySession = async () => {
+      if (!active || claimingSessionRef.current) return;
+      const ok = await isCurrentSessionStillActive(authUser.id);
+      if (active && !ok) {
+        kickDuplicateSession();
+      }
+    };
+
+    const channel = sb
+      .channel(`single-session-${authUser.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'user_sessions',
+          filter: `user_id=eq.${authUser.id}`,
+        },
+        () => {
+          void verifySession();
+        }
+      )
+      .subscribe();
+
+    const onFocus = () => void verifySession();
+    window.addEventListener('focus', onFocus);
+    const interval = window.setInterval(() => void verifySession(), 10000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(interval);
+      void sb.removeChannel(channel);
+    };
+  }, [authUser, kickedByOtherDevice, kickDuplicateSession]);
+
   useEffect(() => {
     localStorage.setItem('soprolab_instrument', instrumentId);
     void soundEngine.preloadInstrument(instrumentId);
@@ -353,15 +438,6 @@ export function App() {
       void upsertCloudProfile(authUser.id, { instrument_id: instrumentId });
     }
   }, [instrumentId, authUser]);
-
-  const stopAudio = useCallback(() => {
-    soundEngine.stopPlayback();
-    setIsPlaying(false);
-    setActiveNote(null);
-    setActiveFullNote(null);
-    setWrongFeedback(null);
-    wrongStreakRef.current = 0;
-  }, []);
 
   const handleRefreshApp = useCallback(async () => {
     try {
@@ -388,6 +464,7 @@ export function App() {
     setProfileName('Estudante');
     setAuthUser(null);
     setSubscription(null);
+    setKickedByOtherDevice(false);
     setRecoveryMode(false);
     setSignedOut(true);
   }, [stopAudio, authUser]);
@@ -404,11 +481,34 @@ export function App() {
       }
       setAuthLoading(true);
       try {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        const { data, error } = await supabase.functions.invoke('validate-access', {
+          body: {
+            email,
+            redirectTo: window.location.origin,
+            mode: 'recovery',
+          },
+        });
+
+        if (!error && data?.ok) {
+          setAuthMessage(
+            successText ??
+              'E-mail de recuperação enviado! Verifique sua caixa de entrada para criar sua nova senha.'
+          );
+          return;
+        }
+
+        const serverError =
+          typeof data?.error === 'string' ? data.error : null;
+        if (serverError) {
+          setAuthError(serverError);
+          return;
+        }
+
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: window.location.origin,
         });
-        if (error) {
-          setAuthError(error.message);
+        if (resetErr) {
+          setAuthError(resetErr.message);
         } else {
           setAuthMessage(
             successText ?? 'Link de recuperação enviado para a sua caixa de entrada.'
@@ -419,57 +519,6 @@ export function App() {
       }
     },
     [authEmail]
-  );
-
-  const handleValidatePurchaseEmail = useCallback(
-    async (purchaseEmail: string) => {
-      if (!supabase) return;
-      const email = purchaseEmail.trim().toLowerCase();
-      if (!email) {
-        setAuthError('Informe o e-mail usado na compra.');
-        return;
-      }
-
-      setAuthError(null);
-      setAuthMessage(null);
-      setAuthLoading(true);
-
-      try {
-        const { data, error } = await supabase.functions.invoke('validate-access', {
-          body: { email, redirectTo: window.location.origin },
-        });
-
-        if (!error && data?.ok) {
-          setAuthMessage(
-            'E-mail de validação enviado pela Brevo! Verifique sua caixa de entrada para criar sua senha e entrar.'
-          );
-          return;
-        }
-
-        const serverError =
-          typeof data?.error === 'string' ? data.error : null;
-
-        if (serverError) {
-          setAuthError(serverError);
-          return;
-        }
-
-        // Fallback to standard Supabase recovery email if Edge Function is not deployed yet
-        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: window.location.origin,
-        });
-        if (resetErr) {
-          setAuthError(resetErr.message);
-        } else {
-          setAuthMessage(
-            'E-mail de validação enviado! Verifique sua caixa de entrada para criar sua senha e entrar.'
-          );
-        }
-      } finally {
-        setAuthLoading(false);
-      }
-    },
-    []
   );
 
   const handleUpdatePassword = useCallback(async () => {
@@ -488,6 +537,9 @@ export function App() {
       } else {
         setNewPassword('');
         setRecoveryMode(false);
+        if (authUser) {
+          await claimSingleActiveSession(authUser.id, true);
+        }
         setAuthMessage('Senha atualizada com sucesso!');
       }
     } finally {
@@ -508,27 +560,32 @@ export function App() {
           return;
         }
         if (mode === 'signin') {
+          claimingSessionRef.current = true;
           const { error } = await supabase.auth.signInWithPassword({
             email,
             password: authPassword,
           });
           if (error) {
+            claimingSessionRef.current = false;
             setAuthError(error.message);
           } else {
             setSignedOut(false);
             setAuthPassword('');
           }
         } else {
+          claimingSessionRef.current = true;
           const { data, error } = await supabase.auth.signUp({
             email,
             password: authPassword,
           });
           if (error) {
+            claimingSessionRef.current = false;
             setAuthError(error.message);
           } else if (data.session) {
             setSignedOut(false);
             setAuthPassword('');
           } else {
+            claimingSessionRef.current = false;
             setAuthMessage('Conta criada! Verifique seu e-mail para confirmar o acesso.');
           }
         }
@@ -2022,8 +2079,7 @@ export function App() {
     </div>
   );
 
-  const requireAuthGate = import.meta.env.VITE_REQUIRE_AUTH === 'true';
-  if (!isSupabaseConfigured || !requireAuthGate) {
+  if (!isSupabaseConfigured) {
     return appContent;
   }
 
@@ -2031,6 +2087,8 @@ export function App() {
     <AuthGate
       loadingInitial={authInitializing}
       isAuthenticated={Boolean(authUser)}
+      kickedByOtherDevice={kickedByOtherDevice}
+      kickedEmail={authUser?.email ?? null}
       recoveryMode={recoveryMode}
       subscription={subscription}
       email={authEmail}
@@ -2043,7 +2101,7 @@ export function App() {
       onPasswordChange={setAuthPassword}
       onNewPasswordChange={setNewPassword}
       onSignIn={() => void handleAuthSubmit('signin')}
-      onValidatePurchaseEmail={handleValidatePurchaseEmail}
+      onReconnectHere={() => void handleReconnectHere()}
       onResetPassword={(recoveryEmail) => handlePasswordResetRequest(recoveryEmail)}
       onUpdatePassword={() => void handleUpdatePassword()}
       onSignOut={() => void handleSignOut()}
