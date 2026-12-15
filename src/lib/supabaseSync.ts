@@ -8,10 +8,9 @@ export interface CloudProfile {
 }
 
 export interface CloudSubscription {
-  plan_type: 'annual' | 'lifetime';
-  status: 'active' | 'refunded' | 'canceled' | 'expired';
-  expires_at: string | null;
-  refunded_at: string | null;
+  plano_id: 'anual' | 'vitalicio';
+  status: 'ativo' | 'reembolsado' | 'cancelado' | 'expirado';
+  data_final: string | null;
 }
 
 export interface CloudState {
@@ -33,8 +32,8 @@ export async function fetchCloudState(userId: string): Promise<CloudState | null
     supabase.from('user_progress').select('item_key').eq('user_id', userId),
     supabase.from('user_favorites').select('item_key').eq('user_id', userId),
     supabase
-      .from('user_subscriptions')
-      .select('plan_type, status, expires_at, refunded_at')
+      .from('user_plans')
+      .select('plano_id, status, data_final')
       .eq('user_id', userId)
       .maybeSingle(),
   ]);
@@ -53,15 +52,28 @@ export async function fetchCloudState(userId: string): Promise<CloudState | null
       : null,
     subscription: subRes.data
       ? {
-          plan_type: subRes.data.plan_type as 'annual' | 'lifetime',
-          status: subRes.data.status as 'active' | 'refunded' | 'canceled' | 'expired',
-          expires_at: (subRes.data.expires_at as string | null) ?? null,
-          refunded_at: (subRes.data.refunded_at as string | null) ?? null,
+          plano_id: subRes.data.plano_id as 'anual' | 'vitalicio',
+          status: subRes.data.status as 'ativo' | 'reembolsado' | 'cancelado' | 'expirado',
+          data_final: (subRes.data.data_final as string | null) ?? null,
         }
       : null,
     doneKeys: (progressRes.data ?? []).map((r) => r.item_key as string),
     favoriteKeys: (favRes.data ?? []).map((r) => r.item_key as string),
   };
+}
+
+export async function registerUserSession(userId: string): Promise<void> {
+  if (!supabase) return;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const deviceLabel = /Android|iPhone|iPad|Mobile/i.test(ua) ? 'Celular' : 'Computador';
+  await supabase.from('user_sessions').upsert(
+    {
+      user_id: userId,
+      device_label: deviceLabel,
+      last_seen_at: new Date().toISOString(),
+    },
+    { onConflict: 'user_id,device_label' }
+  );
 }
 
 export async function upsertCloudProfile(

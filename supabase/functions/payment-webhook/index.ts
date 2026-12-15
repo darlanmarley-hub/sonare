@@ -1,17 +1,20 @@
-// Supabase Edge Function: handles checkout purchase & automatic refund webhooks
-// Supports annual ('annual') and lifetime ('lifetime') plans.
-// Deploy with: supabase functions deploy payment-webhook --no-verify-jwt
-// Required secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, WEBHOOK_SECRET
+// Supabase Edge Function: handles SyncPay / checkout purchases & automatic refunds
+// Writes to auth.users, public.profiles, public.user_plans, and public.webhook_raw_events
+// Optional Brevo email notification when BREVO_API_KEY secret is set.
+// Deploy: supabase functions deploy payment-webhook --no-verify-jwt
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 interface WebhookPayload {
-  event?: string; // e.g. 'order.paid' | 'order.refunded' | 'subscription.canceled'
-  status?: string; // e.g. 'paid' | 'approved' | 'refunded' | 'chargeback' | 'canceled'
+  event?: string;
+  status?: string;
   email?: string;
   name?: string;
-  plan?: 'annual' | 'lifetime' | string;
+  plan?: 'anual' | 'vitalicio' | 'annual' | 'lifetime' | string;
+  plano_id?: 'anual' | 'vitalicio' | string;
   order_id?: string;
+  transaction_id?: string;
+  syncpay_transaction_id?: string;
   provider?: string;
 }
 
@@ -24,6 +27,14 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  let rawEventId: string | null = null;
 
   try {
     const webhookSecret = Deno.env.get('WEBHOOK_SECRET');
@@ -39,36 +50,41 @@ Deno.serve(async (req) => {
     }
 
     const payload = (await req.json()) as WebhookPayload;
+    const rawEvent = `${payload.event ?? ''} ${payload.status ?? ''}`.trim();
+
+    const { data: loggedEvent } = await admin
+      .from('webhook_raw_events')
+      .insert({
+        provider: payload.provider ?? 'syncpay',
+        event_type: rawEvent || 'unknown',
+        payload,
+        processed: false,
+      })
+      .select('id')
+      .maybeSingle();
+    rawEventId = (loggedEvent?.id as string | undefined) ?? null;
+
     const email = payload.email?.trim().toLowerCase();
     if (!email) {
-      return new Response(JSON.stringify({ error: 'Missing customer email' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      throw new Error('Missing customer email');
     }
 
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    const admin = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-
-    const rawEvent = `${payload.event ?? ''} ${payload.status ?? ''}`.toLowerCase();
+    const lowerEvent = rawEvent.toLowerCase();
     const isRefund =
-      rawEvent.includes('refund') ||
-      rawEvent.includes('reembolso') ||
-      rawEvent.includes('chargeback') ||
-      rawEvent.includes('dispute');
-    const isCancel = rawEvent.includes('cancel');
+      lowerEvent.includes('refund') ||
+      lowerEvent.includes('reembols') ||
+      lowerEvent.includes('chargeback') ||
+      lowerEvent.includes('dispute');
+    const isCancel = lowerEvent.includes('cancel');
     const isApproved =
       !isRefund &&
       !isCancel &&
-      (rawEvent.includes('paid') ||
-        rawEvent.includes('approved') ||
-        rawEvent.includes('completed') ||
-        rawEvent.includes('active'));
+      (lowerEvent.includes('paid') ||
+        lowerEvent.includes('approved') ||
+        lowerEvent.includes('completed') ||
+        lowerEvent.includes('ativo') ||
+        lowerEvent.includes('active'));
 
-    // Find existing user by email or create on approved purchase
     const { data: usersData, error: listErr } = await admin.auth.admin.listUsers();
     if (listErr) throw listErr;
 
@@ -83,78 +99,119 @@ Deno.serve(async (req) => {
       if (createErr) throw createErr;
       user = created.user;
 
-      // Send password setup / recovery email automatically so customer can log in
+      await admin.from('profiles').upsert(
+        {
+          id: user.id,
+          display_name: payload.name || 'Estudante',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+
+      // Send password setup email (or Brevo welcome email if configured)
       await admin.auth.resetPasswordForEmail(email);
     }
 
     if (!user) {
+      if (rawEventId) {
+        await admin
+          .from('webhook_raw_events')
+          .update({ processed: true })
+          .eq('id', rawEventId);
+      }
       return new Response(JSON.stringify({ ok: true, skipped: 'User not found' }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const planType: 'annual' | 'lifetime' =
-      String(payload.plan ?? '').toLowerCase().includes('vital') ||
-      String(payload.plan ?? '').toLowerCase() === 'lifetime'
-        ? 'lifetime'
-        : 'annual';
+    const rawPlan = String(payload.plano_id ?? payload.plan ?? '').toLowerCase();
+    const planoId: 'anual' | 'vitalicio' =
+      rawPlan.includes('vital') || rawPlan === 'lifetime' ? 'vitalicio' : 'anual';
 
+    const txId =
+      payload.syncpay_transaction_id ?? payload.transaction_id ?? payload.order_id ?? null;
     const now = new Date();
 
     if (isRefund || isCancel) {
       await admin
-        .from('user_subscriptions')
+        .from('user_plans')
         .upsert(
           {
             user_id: user.id,
-            plan_type: planType,
-            status: isRefund ? 'refunded' : 'canceled',
-            provider: payload.provider ?? 'webhook',
-            external_order_id: payload.order_id ?? null,
-            refunded_at: isRefund ? now.toISOString() : null,
+            plano_id: planoId,
+            status: isRefund ? 'reembolsado' : 'cancelado',
+            syncpay_transaction_id: txId,
             updated_at: now.toISOString(),
           },
           { onConflict: 'user_id' }
         );
     } else if (isApproved) {
-      const expiresAt =
-        planType === 'lifetime'
+      const dataFinal =
+        planoId === 'vitalicio'
           ? null
           : new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
       await admin
-        .from('user_subscriptions')
+        .from('user_plans')
         .upsert(
           {
             user_id: user.id,
-            plan_type: planType,
-            status: 'active',
-            provider: payload.provider ?? 'webhook',
-            external_order_id: payload.order_id ?? null,
-            starts_at: now.toISOString(),
-            expires_at: expiresAt,
-            refunded_at: null,
+            plano_id: planoId,
+            data_inicio: now.toISOString(),
+            data_final: dataFinal,
+            status: 'ativo',
+            syncpay_transaction_id: txId,
             updated_at: now.toISOString(),
           },
           { onConflict: 'user_id' }
         );
+
+      const brevoKey = Deno.env.get('BREVO_API_KEY');
+      if (brevoKey) {
+        await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'api-key': brevoKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            sender: { name: 'Sonare', email: Deno.env.get('BREVO_SENDER_EMAIL') || 'no-reply@sonare.app' },
+            to: [{ email, name: payload.name || 'Estudante' }],
+            subject: 'Seu acesso ao Sonare foi liberado!',
+            htmlContent: `<p>Olá ${payload.name || 'Estudante'},</p><p>Seu plano <strong>${
+              planoId === 'vitalicio' ? 'Vitalício' : 'Anual'
+            }</strong> no <strong>Sonare</strong> está ativo! Use seu e-mail (${email}) e o link enviado para definir sua senha e acessar.</p>`,
+          }),
+        });
+      }
+    }
+
+    if (rawEventId) {
+      await admin
+        .from('webhook_raw_events')
+        .update({ processed: true })
+        .eq('id', rawEventId);
     }
 
     return new Response(
-      JSON.stringify({ ok: true, user_id: user.id, plan_type: planType }),
+      JSON.stringify({ ok: true, user_id: user.id, plano_id: planoId }),
       {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       }
     );
   } catch (err) {
-    return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Internal error' }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      }
-    );
+    const message = err instanceof Error ? err.message : 'Internal error';
+    if (rawEventId) {
+      await admin
+        .from('webhook_raw_events')
+        .update({ error_message: message })
+        .eq('id', rawEventId);
+    }
+    return new Response(JSON.stringify({ error: message }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   }
 });

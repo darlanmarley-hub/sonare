@@ -37,6 +37,7 @@ import {
   clearCloudProgress,
   fetchCloudState,
   mergeLocalIntoCloud,
+  registerUserSession,
   setCloudFavoriteItem,
   setCloudProgressItem,
   upsertCloudProfile,
@@ -268,7 +269,10 @@ export function App() {
       }
     })();
 
-    await mergeLocalIntoCloud(user.id, localDone, localFavs);
+    await Promise.all([
+      mergeLocalIntoCloud(user.id, localDone, localFavs),
+      registerUserSession(user.id),
+    ]);
     const cloud = await fetchCloudState(user.id);
     if (!cloud) return;
 
@@ -1400,22 +1404,22 @@ export function App() {
                           {subscription && (
                             <div className="flex items-center justify-between gap-2 text-xs rounded-xl bg-slate-800/70 px-3 py-2 border border-slate-700/70">
                               <span className="text-slate-300 font-medium">
-                                {subscription.plan_type === 'lifetime'
+                                {subscription.plano_id === 'vitalicio'
                                   ? 'Plano Vitalício'
                                   : 'Assinatura Anual'}
                               </span>
                               <span
                                 className={`font-semibold ${
-                                  subscription.status === 'active'
+                                  subscription.status === 'ativo'
                                     ? 'text-emerald-400'
                                     : 'text-rose-400'
                                 }`}
                               >
-                                {subscription.status === 'active'
-                                  ? subscription.expires_at
-                                    ? `Ativo até ${new Date(subscription.expires_at).toLocaleDateString('pt-BR')}`
+                                {subscription.status === 'ativo'
+                                  ? subscription.data_final
+                                    ? `Ativo até ${new Date(subscription.data_final).toLocaleDateString('pt-BR')}`
                                     : 'Ativo (Vitalício)'
-                                  : subscription.status === 'refunded'
+                                  : subscription.status === 'reembolsado'
                                   ? 'Reembolsado'
                                   : 'Inativo'}
                               </span>
