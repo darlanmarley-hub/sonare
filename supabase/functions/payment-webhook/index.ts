@@ -1,16 +1,27 @@
-// Supabase Edge Function: handles SyncPay / checkout purchases & automatic refunds
+// Supabase Edge Function: handles Greenn & checkout purchases + automatic refunds
 // Self-contained for Dashboard or CLI deploy.
 // Deploy with Verify JWT = OFF (--no-verify-jwt)
 
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-interface WebhookPayload {
+interface GreennOrGenericPayload {
+  // Greenn fields
   event?: string;
+  type?: string;
+  currentStatus?: string;
+  oldStatus?: string;
+  client?: { name?: string; email?: string; phone?: string; document?: string };
+  customer?: { name?: string; email?: string };
+  sale?: { id?: string | number; transaction_code?: string; status?: string };
+  contract?: { id?: string | number; status?: string };
+  product?: { id?: string | number; name?: string };
+  offer?: { id?: string | number; name?: string };
+  // Generic / direct fields
   status?: string;
   email?: string;
   name?: string;
-  plan?: 'anual' | 'vitalicio' | 'annual' | 'lifetime' | string;
-  plano_id?: 'anual' | 'vitalicio' | string;
+  plan?: string;
+  plano_id?: string;
   order_id?: string;
   transaction_id?: string;
   syncpay_transaction_id?: string;
@@ -19,7 +30,8 @@ interface WebhookPayload {
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-webhook-secret',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-webhook-secret, x-webhook-token',
 };
 
 async function sendAccessEmailViaBrevo(params: {
@@ -62,18 +74,18 @@ async function sendAccessEmailViaBrevo(params: {
     body: JSON.stringify({
       sender: { name: senderName, email: senderEmail },
       to: [{ email, name }],
-      subject: 'Valide seu acesso e crie sua senha no Sonare',
+      subject: 'Bem-vindo ao Sonare! Crie sua senha para entrar',
       htmlContent: `
         <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
           <h2 style="margin: 0 0 12px; color: #ffffff;">Bem-vindo ao Sonare!</h2>
           <p style="margin: 0 0 12px; color: #cbd5e1; font-size: 14px; line-height: 1.5;">
-            Olá <strong>${name}</strong>, seu acesso (${planLabel}) está liberado.
+            Olá <strong>${name}</strong>, sua compra (${planLabel}) foi confirmada e seu acesso está liberado.
           </p>
           <p style="margin: 0 0 20px; color: #cbd5e1; font-size: 14px; line-height: 1.5;">
-            Clique no botão abaixo para validar seu acesso, criar sua senha e entrar no aplicativo:
+            Clique no botão abaixo para criar sua senha e entrar automaticamente no aplicativo:
           </p>
           <a href="${actionLink}" style="display: inline-block; padding: 12px 22px; background: #10b981; color: #ffffff; text-decoration: none; border-radius: 10px; font-weight: bold; font-size: 14px;">
-            Validar acesso e criar senha
+            Criar minha senha e acessar
           </a>
           <p style="margin: 20px 0 0; color: #94a3b8; font-size: 12px;">
             Se o botão não abrir, copie e cole este link no navegador:<br />
@@ -106,26 +118,45 @@ Deno.serve(async (req) => {
   let rawEventId: string | null = null;
 
   try {
-    const webhookSecret = Deno.env.get('WEBHOOK_SECRET');
+    const expectedSecret =
+      Deno.env.get('GREENN_WEBHOOK_TOKEN') || Deno.env.get('WEBHOOK_SECRET');
+    const urlParams = new URL(req.url).searchParams;
     const incomingSecret =
+      req.headers.get('x-webhook-token') ||
       req.headers.get('x-webhook-secret') ||
-      new URL(req.url).searchParams.get('secret');
+      urlParams.get('token') ||
+      urlParams.get('secret');
 
-    if (webhookSecret && incomingSecret !== webhookSecret) {
+    if (expectedSecret && incomingSecret !== expectedSecret) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const payload = (await req.json()) as WebhookPayload;
-    const rawEvent = `${payload.event ?? ''} ${payload.status ?? ''}`.trim();
+    const payload = (await req.json()) as GreennOrGenericPayload;
+    const isGreenn = Boolean(
+      payload.client || payload.sale || payload.currentStatus || payload.contract
+    );
+    const provider = payload.provider ?? (isGreenn ? 'greenn' : 'webhook');
+
+    const statusSignal = String(
+      payload.currentStatus ??
+        payload.sale?.status ??
+        payload.contract?.status ??
+        payload.status ??
+        payload.event ??
+        ''
+    ).trim();
+    const rawEventLabel = [payload.event, payload.type, statusSignal]
+      .filter(Boolean)
+      .join(' | ');
 
     const { data: loggedEvent } = await admin
       .from('webhook_raw_events')
       .insert({
-        provider: payload.provider ?? 'syncpay',
-        event_type: rawEvent || 'unknown',
+        provider,
+        event_type: rawEventLabel || 'unknown',
         payload,
         processed: false,
       })
@@ -133,26 +164,55 @@ Deno.serve(async (req) => {
       .maybeSingle();
     rawEventId = (loggedEvent?.id as string | undefined) ?? null;
 
-    const email = payload.email?.trim().toLowerCase();
+    const email = (
+      payload.client?.email ??
+      payload.customer?.email ??
+      payload.email ??
+      ''
+    )
+      .trim()
+      .toLowerCase();
+
+    const customerName =
+      payload.client?.name?.trim() ||
+      payload.customer?.name?.trim() ||
+      payload.name?.trim() ||
+      'Estudante';
+
     if (!email) {
       throw new Error('Missing customer email');
     }
 
-    const lowerEvent = rawEvent.toLowerCase();
+    const lowerStatus = statusSignal.toLowerCase();
     const isRefund =
-      lowerEvent.includes('refund') ||
-      lowerEvent.includes('reembols') ||
-      lowerEvent.includes('chargeback') ||
-      lowerEvent.includes('dispute');
-    const isCancel = lowerEvent.includes('cancel');
+      lowerStatus.includes('refund') ||
+      lowerStatus.includes('reembols') ||
+      lowerStatus.includes('chargeback') ||
+      lowerStatus.includes('dispute');
+    const isCancel =
+      lowerStatus.includes('cancel') || lowerStatus.includes('expir');
     const isApproved =
       !isRefund &&
       !isCancel &&
-      (lowerEvent.includes('paid') ||
-        lowerEvent.includes('approved') ||
-        lowerEvent.includes('completed') ||
-        lowerEvent.includes('ativo') ||
-        lowerEvent.includes('active'));
+      (lowerStatus === 'paid' ||
+        lowerStatus === 'approved' ||
+        lowerStatus === 'completed' ||
+        lowerStatus === 'active' ||
+        lowerStatus === 'ativo' ||
+        lowerStatus.includes('paid'));
+
+    if (!isApproved && !isRefund && !isCancel) {
+      if (rawEventId) {
+        await admin
+          .from('webhook_raw_events')
+          .update({ processed: true })
+          .eq('id', rawEventId);
+      }
+      return new Response(
+        JSON.stringify({ ok: true, ignored_status: statusSignal }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
 
     const { data: usersData, error: listErr } = await admin.auth.admin.listUsers();
     if (listErr) throw listErr;
@@ -163,7 +223,7 @@ Deno.serve(async (req) => {
       const { data: created, error: createErr } = await admin.auth.admin.createUser({
         email,
         email_confirm: true,
-        user_metadata: { display_name: payload.name || 'Estudante' },
+        user_metadata: { display_name: customerName },
       });
       if (createErr) throw createErr;
       user = created.user;
@@ -171,7 +231,7 @@ Deno.serve(async (req) => {
       await admin.from('profiles').upsert(
         {
           id: user.id,
-          display_name: payload.name || 'Estudante',
+          display_name: customerName,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'id' }
@@ -191,12 +251,29 @@ Deno.serve(async (req) => {
       });
     }
 
-    const rawPlan = String(payload.plano_id ?? payload.plan ?? '').toLowerCase();
-    const planoId: 'anual' | 'vitalicio' =
-      rawPlan.includes('vital') || rawPlan === 'lifetime' ? 'vitalicio' : 'anual';
+    const lifetimeProductId = Deno.env.get('GREENN_VITALICIO_PRODUCT_ID')?.trim();
+    const productIdStr = payload.product?.id ? String(payload.product.id) : '';
+    const planHints = `${payload.plano_id ?? ''} ${payload.plan ?? ''} ${
+      payload.product?.name ?? ''
+    } ${payload.offer?.name ?? ''}`.toLowerCase();
 
-    const txId =
-      payload.syncpay_transaction_id ?? payload.transaction_id ?? payload.order_id ?? null;
+    const planoId: 'anual' | 'vitalicio' =
+      (lifetimeProductId && productIdStr === lifetimeProductId) ||
+      planHints.includes('vital') ||
+      planHints.includes('lifetime')
+        ? 'vitalicio'
+        : 'anual';
+
+    const txId = String(
+      payload.sale?.transaction_code ??
+        payload.sale?.id ??
+        payload.contract?.id ??
+        payload.syncpay_transaction_id ??
+        payload.transaction_id ??
+        payload.order_id ??
+        ''
+    ) || null;
+
     const now = new Date();
 
     if (isRefund || isCancel) {
@@ -218,40 +295,6 @@ Deno.serve(async (req) => {
         ? await admin.from('user_plans').update(planValues).eq('id', existingPlan.id)
         : await admin.from('user_plans').insert(planValues);
       if (planErr) throw planErr;
-    } else if (isApproved) {
-      const dataFinal =
-        planoId === 'vitalicio'
-          ? null
-          : new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
-
-      const { data: existingPlan } = await admin
-        .from('user_plans')
-        .select('id')
-        .eq('user_id', user.id)
-        .limit(1)
-        .maybeSingle();
-
-      const planValues = {
-        user_id: user.id,
-        plano_id: planoId,
-        data_inicio: now.toISOString(),
-        data_final: dataFinal,
-        status: 'ativo',
-        syncpay_transaction_id: txId,
-      };
-
-      const { error: planErr } = existingPlan
-        ? await admin.from('user_plans').update(planValues).eq('id', existingPlan.id)
-        : await admin.from('user_plans').insert(planValues);
-      if (planErr) throw planErr;
-
-      const brevoResult = await sendAccessEmailViaBrevo({
-        admin,
-        email,
-        name: payload.name || 'Estudante',
-        planoId,
-        redirectTo: Deno.env.get('APP_URL') || 'https://sopro-sonare.vercel.app',
-      });
 
       if (rawEventId) {
         await admin
@@ -263,16 +306,48 @@ Deno.serve(async (req) => {
       return new Response(
         JSON.stringify({
           ok: true,
+          provider,
           user_id: user.id,
-          plano_id: planoId,
-          brevo: brevoResult,
+          status: planValues.status,
         }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        }
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
+
+    // Approved purchase -> activate plan + send Brevo welcome/password email
+    const dataFinal =
+      planoId === 'vitalicio'
+        ? null
+        : new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
+
+    const { data: existingPlan } = await admin
+      .from('user_plans')
+      .select('id')
+      .eq('user_id', user.id)
+      .limit(1)
+      .maybeSingle();
+
+    const planValues = {
+      user_id: user.id,
+      plano_id: planoId,
+      data_inicio: now.toISOString(),
+      data_final: dataFinal,
+      status: 'ativo',
+      syncpay_transaction_id: txId,
+    };
+
+    const { error: planErr } = existingPlan
+      ? await admin.from('user_plans').update(planValues).eq('id', existingPlan.id)
+      : await admin.from('user_plans').insert(planValues);
+    if (planErr) throw planErr;
+
+    const brevoResult = await sendAccessEmailViaBrevo({
+      admin,
+      email,
+      name: customerName,
+      planoId,
+      redirectTo: Deno.env.get('APP_URL') || 'https://sopro-sonare.vercel.app',
+    });
 
     if (rawEventId) {
       await admin
@@ -282,11 +357,14 @@ Deno.serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ ok: true, user_id: user.id, plano_id: planoId }),
-      {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      }
+      JSON.stringify({
+        ok: true,
+        provider,
+        user_id: user.id,
+        plano_id: planoId,
+        brevo: brevoResult,
+      }),
+      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (err) {
     const message =
