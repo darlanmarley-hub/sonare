@@ -135,12 +135,35 @@ class SoundEngine {
         this.soundfontReady.set(instrumentId, true);
       })
       .catch(() => {
-        // Fallback to synth if offline or CDN unavailable
+        // Allow retry on next play if offline or CDN temporarily unavailable
         this.soundfontReady.set(instrumentId, false);
+        this.loadingPromises.delete(instrumentId);
+        this.soundfonts.delete(instrumentId);
       });
 
     this.loadingPromises.set(instrumentId, promise);
     return promise;
+  }
+
+  private async preparePlayback(
+    ctx: AudioContext,
+    instrumentId: InstrumentId,
+    playAudioNotes: boolean
+  ): Promise<boolean> {
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // ignore resume error
+      }
+    }
+    if (playAudioNotes && !this.soundfontReady.get(instrumentId)) {
+      await Promise.race([
+        this.preloadInstrument(instrumentId),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 4000)),
+      ]);
+    }
+    return this.isPlaying;
   }
 
   private ensureContext(): AudioContext {
@@ -329,7 +352,7 @@ class SoundEngine {
     this.rafId = window.requestAnimationFrame(tick);
   }
 
-  public startPlayback(
+  public async startPlayback(
     exercise: Exercise,
     bpm: number,
     options: {
@@ -343,7 +366,9 @@ class SoundEngine {
     this.stopPlayback();
     const ctx = this.ensureContext();
     this.isPlaying = true;
-    void this.preloadInstrument(exercise.instrument.id);
+    if (!(await this.preparePlayback(ctx, exercise.instrument.id, options.playAudioNotes))) {
+      return;
+    }
 
     const startAtBeat = Math.max(0, Math.min(options.startAtBeat ?? 0, exercise.totalBeats));
     const secPerQuarter = 60 / bpm;
@@ -464,7 +489,7 @@ class SoundEngine {
     );
   }
 
-  public startSequencePlayback(
+  public async startSequencePlayback(
     exercises: Exercise[],
     bpm: number,
     options: {
@@ -483,7 +508,9 @@ class SoundEngine {
 
     const ctx = this.ensureContext();
     this.isPlaying = true;
-    void this.preloadInstrument(exercises[0].instrument.id);
+    if (!(await this.preparePlayback(ctx, exercises[0].instrument.id, options.playAudioNotes))) {
+      return;
+    }
 
     const secPerQuarter = 60 / bpm;
     const firstMetro = getMetronomeConfig(exercises[0].timeSignature);
