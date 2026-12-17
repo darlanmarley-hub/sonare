@@ -103,11 +103,17 @@ export function drawRowNoteLabels(
 }
 
 let lastAutoScrollAt = 0;
+let isScrubbingActive = false;
+
+export function setScrubbingActive(active: boolean): void {
+  isScrubbingActive = active;
+}
 
 /**
  * Smoothly scrolls `el` into the upper-middle reading zone (~26% from top,
  * clear of the sticky header and fixed bottom playback bar) so the musician
  * can see the active line and read upcoming measures below it.
+ * During active scrubber dragging, scrolls immediately without cooldown.
  */
 export function scrollRowIntoSafeView(el: HTMLElement, force = false): void {
   const rect = el.getBoundingClientRect();
@@ -115,22 +121,22 @@ export function scrollRowIntoSafeView(el: HTMLElement, force = false): void {
   const bottomSafe = window.innerHeight - 170;
   const isOutOfView = rect.top < topSafe || rect.bottom > bottomSafe;
 
-  if (!force && !isOutOfView) return;
+  if (!force && !isOutOfView && !isScrubbingActive) return;
 
   const now = Date.now();
-  if (!force && now - lastAutoScrollAt < 650) return;
+  if (!force && !isScrubbingActive && now - lastAutoScrollAt < 650) return;
 
   // Target ~26% from the top (or at least 92px below sticky header)
   const desiredTopInViewport = Math.max(92, Math.round(window.innerHeight * 0.26));
   const delta = rect.top - desiredTopInViewport;
 
   // Skip tiny micro-scrolls (< 24px) to keep reading steady
-  if (Math.abs(delta) < 24 && !isOutOfView) return;
+  if (Math.abs(delta) < 24 && !isOutOfView && !isScrubbingActive) return;
 
   lastAutoScrollAt = now;
   const targetScrollY = Math.max(0, window.scrollY + delta);
   window.scrollTo({
     top: targetScrollY,
-    behavior: 'smooth',
+    behavior: isScrubbingActive ? 'auto' : 'smooth',
   });
 }

@@ -145,6 +145,25 @@ class SoundEngine {
     return promise;
   }
 
+  public async preloadAllInstruments(
+    onProgress?: (loaded: number, total: number) => void
+  ): Promise<{ loaded: number; total: number }> {
+    const ids = Object.keys(SOUNDFONT_MAP) as InstrumentId[];
+    let completed = 0;
+    onProgress?.(0, ids.length);
+    for (const id of ids) {
+      try {
+        await this.preloadInstrument(id);
+      } catch {
+        // continue with remaining instruments
+      }
+      completed += 1;
+      onProgress?.(completed, ids.length);
+    }
+    const readyCount = ids.filter((id) => this.soundfontReady.get(id)).length;
+    return { loaded: readyCount, total: ids.length };
+  }
+
   private async preparePlayback(
     ctx: AudioContext,
     instrumentId: InstrumentId,

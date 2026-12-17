@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CloudOff,
   Crosshair,
+  Download,
   Eye,
   FileMusic,
   Flame,
@@ -28,11 +30,14 @@ import {
   User,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { midiToPtName, PitchDetector } from './audio/pitchDetector';
 import { soundEngine } from './audio/soundEngine';
+import { setScrubbingActive } from './components/sheetLabelHelper';
+import { cacheAppShellForOffline } from './lib/offlineCache';
 import { FullLessonSheet } from './components/FullLessonSheet';
 import { AuthGate } from './components/AuthGate';
 import { SheetMusic } from './components/SheetMusic';
@@ -139,12 +144,28 @@ export function App() {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [offlineMode, setOfflineMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('soprolab_offline_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [offlineDownloading, setOfflineDownloading] = useState<boolean>(false);
+  const [offlineStatusMsg, setOfflineStatusMsg] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [signedOut, setSignedOut] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<SupabaseUser | null>(null);
   const [authInitializing, setAuthInitializing] = useState<boolean>(() => isSupabaseConfigured);
   const [kickedByOtherDevice, setKickedByOtherDevice] = useState<boolean>(false);
-  const [subscription, setSubscription] = useState<CloudSubscription | null>(null);
+  const [subscription, setSubscription] = useState<CloudSubscription | null>(() => {
+    try {
+      const saved = localStorage.getItem('soprolab_subscription');
+      return saved ? (JSON.parse(saved) as CloudSubscription) : null;
+    } catch {
+      return null;
+    }
+  });
   const [recoveryMode, setRecoveryMode] = useState<boolean>(false);
   const [newPassword, setNewPassword] = useState<string>('');
   const [authEmail, setAuthEmail] = useState<string>('');
@@ -270,6 +291,7 @@ export function App() {
     e.target.value = '';
   }, [authUser]);
 
+  const manualSignOutRef = useRef<boolean>(false);
   const claimingSessionRef = useRef<boolean>(false);
 
   const stopAudio = useCallback(() => {
@@ -299,6 +321,10 @@ export function App() {
       }
     })();
 
+    if (typeof navigator !== 'undefined' && (!navigator.onLine || offlineMode)) {
+      return;
+    }
+
     const shouldClaimNew = claimingSessionRef.current;
     claimingSessionRef.current = false;
 
@@ -321,6 +347,15 @@ export function App() {
     if (!cloud) return;
 
     setSubscription(cloud.subscription);
+    try {
+      if (cloud.subscription) {
+        localStorage.setItem('soprolab_subscription', JSON.stringify(cloud.subscription));
+      } else {
+        localStorage.removeItem('soprolab_subscription');
+      }
+    } catch {
+      // ignore storage errors
+    }
     const mergedDone = Array.from(new Set([...localDone, ...cloud.doneKeys]));
     const mergedFavs = Array.from(new Set([...localFavs, ...cloud.favoriteKeys]));
     setDoneKeys(mergedDone);
@@ -349,36 +384,104 @@ export function App() {
         instrument_id: (localStorage.getItem('soprolab_instrument') as InstrumentId) || 'clarinet',
       });
     }
-  }, [stopAudio]);
+  }, [offlineMode, stopAudio]);
 
   useEffect(() => {
     if (!supabase) return;
     let mounted = true;
 
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      const user = data.session?.user ?? null;
-      setAuthUser(user);
-      setAuthInitializing(false);
-      if (user) {
-        setSignedOut(false);
-        void hydrateFromCloud(user);
+    const getCachedOfflineUser = (): SupabaseUser | null => {
+      try {
+        const raw = localStorage.getItem('soprolab_offline_user');
+        if (!raw) return null;
+        return JSON.parse(raw) as SupabaseUser;
+      } catch {
+        return null;
       }
-    });
+    };
+
+    const saveCachedOfflineUser = (user: SupabaseUser | null) => {
+      try {
+        if (user) {
+          localStorage.setItem(
+            'soprolab_offline_user',
+            JSON.stringify({ id: user.id, email: user.email ?? '' })
+          );
+        } else {
+          localStorage.removeItem('soprolab_offline_user');
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
+
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        const isOfflineNow =
+          (typeof navigator !== 'undefined' && !navigator.onLine) || offlineMode;
+        const sessionUser = data.session?.user ?? null;
+        const effectiveUser =
+          sessionUser ?? (isOfflineNow ? getCachedOfflineUser() : null);
+
+        if (sessionUser) {
+          saveCachedOfflineUser(sessionUser);
+        }
+        setAuthUser(effectiveUser);
+        setAuthInitializing(false);
+        if (effectiveUser) {
+          setSignedOut(false);
+          if (!isOfflineNow) {
+            void hydrateFromCloud(effectiveUser);
+          }
+        }
+      })
+      .catch(() => {
+        if (!mounted) return;
+        const cachedUser = getCachedOfflineUser();
+        if (cachedUser) {
+          setAuthUser(cachedUser);
+          setSignedOut(false);
+        }
+        setAuthInitializing(false);
+      });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      const isOfflineNow =
+        (typeof navigator !== 'undefined' && !navigator.onLine) || offlineMode;
       const user = session?.user ?? null;
-      setAuthUser(user);
+
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true);
         setView('folders');
         setHomeTab('profile');
       }
+
       if (user) {
+        manualSignOutRef.current = false;
+        saveCachedOfflineUser(user);
+        setAuthUser(user);
         setSignedOut(false);
-        void hydrateFromCloud(user);
+        if (!isOfflineNow) {
+          void hydrateFromCloud(user);
+        }
+      } else if (!manualSignOutRef.current && isOfflineNow) {
+        // Never disconnect the user when there is no internet signal or offline mode is active
+        const cachedUser = getCachedOfflineUser();
+        if (cachedUser) {
+          setAuthUser(cachedUser);
+          setSignedOut(false);
+        }
       } else {
+        saveCachedOfflineUser(null);
+        setAuthUser(null);
         setSubscription(null);
+        try {
+          localStorage.removeItem('soprolab_subscription');
+        } catch {
+          // ignore
+        }
       }
     });
 
@@ -386,7 +489,7 @@ export function App() {
       mounted = false;
       sub.subscription.unsubscribe();
     };
-  }, [hydrateFromCloud]);
+  }, [hydrateFromCloud, offlineMode]);
 
   const kickDuplicateSession = useCallback(() => {
     stopAudio();
@@ -405,13 +508,54 @@ export function App() {
     }
   }, [authUser, hydrateFromCloud]);
 
+  const handleEnableOfflineMode = useCallback(async () => {
+    setOfflineMode(true);
+    try {
+      localStorage.setItem('soprolab_offline_mode', '1');
+    } catch {
+      // ignore
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOfflineStatusMsg('Modo Offline ativado. Usando os dados já salvos no dispositivo.');
+      return;
+    }
+    setOfflineDownloading(true);
+    setOfflineStatusMsg('Salvando aplicativo para uso offline...');
+    try {
+      await cacheAppShellForOffline();
+      const result = await soundEngine.preloadAllInstruments((loaded, total) => {
+        setOfflineStatusMsg(`Baixando sons dos instrumentos (${loaded}/${total})...`);
+      });
+      setOfflineStatusMsg(
+        `Modo Offline pronto! Aplicativo e ${result.loaded}/${result.total} instrumentos salvos neste dispositivo.`
+      );
+    } catch {
+      setOfflineStatusMsg('Modo Offline ativado. Alguns sons serão baixados quando houver conexão.');
+    } finally {
+      setOfflineDownloading(false);
+    }
+  }, []);
+
+  const handleDisableOfflineMode = useCallback(() => {
+    setOfflineMode(false);
+    setOfflineStatusMsg(null);
+    try {
+      localStorage.removeItem('soprolab_offline_mode');
+    } catch {
+      // ignore
+    }
+    if (authUser && typeof navigator !== 'undefined' && navigator.onLine) {
+      void hydrateFromCloud(authUser);
+    }
+  }, [authUser, hydrateFromCloud]);
+
   useEffect(() => {
-    if (!supabase || !authUser || kickedByOtherDevice) return;
+    if (!supabase || !authUser || kickedByOtherDevice || offlineMode) return;
     const sb = supabase;
     let active = true;
 
     const verifySession = async () => {
-      if (!active || claimingSessionRef.current) return;
+      if (!active || claimingSessionRef.current || offlineMode || !navigator.onLine) return;
       const ok = await isCurrentSessionStillActive(authUser.id);
       if (active && !ok) {
         kickDuplicateSession();
@@ -444,7 +588,7 @@ export function App() {
       window.clearInterval(interval);
       void sb.removeChannel(channel);
     };
-  }, [authUser, kickedByOtherDevice, kickDuplicateSession]);
+  }, [authUser, kickedByOtherDevice, kickDuplicateSession, offlineMode]);
 
   useEffect(() => {
     localStorage.setItem('soprolab_instrument', instrumentId);
@@ -472,8 +616,19 @@ export function App() {
 
   const handleSignOut = useCallback(async () => {
     stopAudio();
+    manualSignOutRef.current = true;
+    try {
+      localStorage.removeItem('soprolab_offline_user');
+      localStorage.removeItem('soprolab_subscription');
+    } catch {
+      // ignore
+    }
     if (supabase && authUser) {
-      await supabase.auth.signOut();
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        // ignore network errors on sign out
+      }
     }
     localStorage.removeItem('soprolab_profile_name');
     setProfileName('Estudante');
@@ -1466,23 +1621,25 @@ export function App() {
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
                       signedOut
                         ? 'bg-slate-800 border-slate-700 text-slate-400'
-                        : isOnline
-                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                        : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                        : offlineMode || !isOnline
+                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                        : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
                     }`}
                   >
                     <span
                       className={`w-2 h-2 rounded-full ${
                         signedOut
                           ? 'bg-slate-500'
-                          : isOnline
-                          ? 'bg-emerald-400'
-                          : 'bg-amber-400'
+                          : offlineMode || !isOnline
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400'
                       }`}
                     />
                     <span>
                       {signedOut
                         ? 'Desconectado'
+                        : offlineMode
+                        ? 'Modo Offline'
                         : isOnline
                         ? 'Conta online'
                         : 'Offline'}
@@ -1707,6 +1864,69 @@ export function App() {
                       )}
                     </div>
                   )}
+
+                  {/* Modo Offline */}
+                  <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                          {offlineMode ? (
+                            <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          ) : (
+                            <CloudOff className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                          )}
+                          <span>Modo Offline</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Baixe as partituras e os sons dos instrumentos para estudar sem internet.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={offlineMode}
+                        disabled={offlineDownloading}
+                        onClick={() => {
+                          if (offlineMode) {
+                            handleDisableOfflineMode();
+                          } else {
+                            void handleEnableOfflineMode();
+                          }
+                        }}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+                          offlineMode ? 'bg-amber-500' : 'bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            offlineMode ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={offlineDownloading || !isOnline}
+                      onClick={() => void handleEnableOfflineMode()}
+                      className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 text-xs font-semibold text-amber-200 transition-colors cursor-pointer"
+                    >
+                      <Download className={`w-3.5 h-3.5 ${offlineDownloading ? 'animate-bounce' : ''}`} />
+                      <span>
+                        {offlineDownloading
+                          ? 'Baixando para uso offline...'
+                          : offlineMode
+                          ? 'Atualizar arquivos e sons offline'
+                          : 'Deixar app disponível offline'}
+                      </span>
+                    </button>
+
+                    {offlineStatusMsg && (
+                      <p className="text-[11px] text-amber-200/90 leading-relaxed">
+                        {offlineStatusMsg}
+                      </p>
+                    )}
+                  </div>
 
                   <div className="pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
@@ -1993,6 +2213,7 @@ export function App() {
                     : 0;
                 const commitSeek = (targetBeat: number) => {
                   isSeekingRef.current = false;
+                  setScrubbingActive(false);
                   if (wasPlayingBeforeSeekRef.current) {
                     wasPlayingBeforeSeekRef.current = false;
                     startPlaybackAt(targetBeat);
@@ -2006,7 +2227,7 @@ export function App() {
                   ? `C.${activeNote.measureIdx + 1}`
                   : `${Math.floor(currentBeat)}t`;
                 return (
-                  <div className="flex items-center gap-3 py-0.5">
+                  <div className="flex items-center gap-3 py-1">
                     <span className="font-mono text-xs font-semibold text-indigo-300 min-w-[44px] text-right shrink-0 select-none">
                       {positionLabel}
                     </span>
@@ -2014,11 +2235,21 @@ export function App() {
                       type="range"
                       min={0}
                       max={Math.max(1, totalPlaybackBeats)}
-                      step={0.1}
+                      step={0.05}
                       value={Math.min(currentBeat, totalPlaybackBeats)}
                       aria-label="Posição na partitura"
                       onPointerDown={() => {
                         isSeekingRef.current = true;
+                        setScrubbingActive(true);
+                        wasPlayingBeforeSeekRef.current = isPlaying;
+                        if (isPlaying) {
+                          soundEngine.stopPlayback();
+                          setIsPlaying(false);
+                        }
+                      }}
+                      onTouchStart={() => {
+                        isSeekingRef.current = true;
+                        setScrubbingActive(true);
                         wasPlayingBeforeSeekRef.current = isPlaying;
                         if (isPlaying) {
                           soundEngine.stopPlayback();
@@ -2038,13 +2269,16 @@ export function App() {
                       onPointerUp={(e) => {
                         commitSeek(Number((e.target as HTMLInputElement).value));
                       }}
+                      onPointerCancel={(e) => {
+                        commitSeek(Number((e.target as HTMLInputElement).value));
+                      }}
                       onTouchEnd={(e) => {
                         commitSeek(Number((e.target as HTMLInputElement).value));
                       }}
                       style={{
                         background: `linear-gradient(to right, #6366f1 ${pct}%, #334155 ${pct}%)`,
                       }}
-                      className="sonare-scrubber flex-1 h-3.5 rounded-full appearance-none cursor-pointer touch-none"
+                      className="sonare-scrubber flex-1 h-4 rounded-full appearance-none cursor-pointer touch-none"
                     />
                     <span className="font-mono text-xs text-slate-400 w-10 shrink-0 select-none">
                       {totalPlaybackBeats}t
