@@ -852,16 +852,71 @@ export function App() {
       let noteObj:
         | { isRest?: boolean; concertMidi: number; label?: string }
         | undefined;
+      let prevNoteMidi: number | null = null;
+      let nextNoteMidi: number | null = null;
       let noteKey = '';
+
+      const findAdjacentNonRestMidis = (
+        measuresList: { notes: { isRest?: boolean; concertMidi: number }[] }[],
+        mIdx: number,
+        nIdx: number
+      ): { prev: number | null; next: number | null } => {
+        let prev: number | null = null;
+        let next: number | null = null;
+
+        // Walk backwards for previous non-rest note
+        for (let m = mIdx; m >= 0 && prev === null; m--) {
+          const notes = measuresList[m]?.notes ?? [];
+          const startN = m === mIdx ? nIdx - 1 : notes.length - 1;
+          for (let n = startN; n >= 0; n--) {
+            const candidate = notes[n];
+            if (candidate && !candidate.isRest && candidate.concertMidi > 0) {
+              prev = candidate.concertMidi;
+              break;
+            }
+          }
+        }
+
+        // Walk forwards for next non-rest note
+        for (let m = mIdx; m < measuresList.length && next === null; m++) {
+          const notes = measuresList[m]?.notes ?? [];
+          const startN = m === mIdx ? nIdx + 1 : 0;
+          for (let n = startN; n < notes.length; n++) {
+            const candidate = notes[n];
+            if (candidate && !candidate.isRest && candidate.concertMidi > 0) {
+              next = candidate.concertMidi;
+              break;
+            }
+          }
+        }
+
+        return { prev, next };
+      };
 
       if (fullPageView && activeFullNote) {
         const ex = bookExercises[activeFullNote.exerciseIdx];
         noteObj =
           ex?.measures[activeFullNote.measureIdx]?.notes[activeFullNote.noteIdx];
         noteKey = `${activeFullNote.exerciseIdx}-${activeFullNote.measureIdx}-${activeFullNote.noteIdx}`;
+        if (ex) {
+          const adj = findAdjacentNonRestMidis(
+            ex.measures,
+            activeFullNote.measureIdx,
+            activeFullNote.noteIdx
+          );
+          prevNoteMidi = adj.prev;
+          nextNoteMidi = adj.next;
+        }
       } else if (!fullPageView && activeNote) {
         noteObj = exercise.measures[activeNote.measureIdx]?.notes[activeNote.noteIdx];
         noteKey = `${activeNote.measureIdx}-${activeNote.noteIdx}`;
+        const adj = findAdjacentNonRestMidis(
+          exercise.measures,
+          activeNote.measureIdx,
+          activeNote.noteIdx
+        );
+        prevNoteMidi = adj.prev;
+        nextNoteMidi = adj.next;
       }
 
       if (!noteObj || noteObj.isRest || noteObj.concertMidi <= 0) {
@@ -870,13 +925,20 @@ export function App() {
       }
 
       // Grace period for tongue attack / note transition
-      if (Date.now() - noteStartAtRef.current < 120) return;
+      if (Date.now() - noteStartAtRef.current < 180) return;
 
       const reading = detector.detect();
       if (!reading) return;
 
       const semitoneDiff = Math.abs(reading.midiFloat - noteObj.concertMidi);
-      if (semitoneDiff > 0.65) {
+      const matchesPrevTiming =
+        prevNoteMidi !== null && Math.abs(reading.midiFloat - prevNoteMidi) <= 0.65;
+      const matchesNextTiming =
+        nextNoteMidi !== null && Math.abs(reading.midiFloat - nextNoteMidi) <= 0.65;
+
+      // Only mark red if the student actually played a wrong note,
+      // not when they are slightly late (holding previous note) or early (playing next note).
+      if (semitoneDiff > 0.65 && !matchesPrevTiming && !matchesNextTiming) {
         wrongStreakRef.current += 1;
         if (wrongStreakRef.current >= 2) {
           setWrongNoteKeys((prev) => {
