@@ -173,7 +173,7 @@ export function App() {
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [installHelp, setInstallHelp] = useState<'android' | 'ios' | null>(null);
+  const [installManual, setInstallManual] = useState<'android' | 'ios' | null>(null);
   const [showInstallCard, setShowInstallCard] = useState<boolean>(() => {
     try {
       return localStorage.getItem('soprolab_hide_install_card') !== '1';
@@ -1178,10 +1178,7 @@ export function App() {
       await promptEv.prompt();
       await promptEv.userChoice;
       deferredInstallPromptRef.current = null;
-      setInstallHelp(null);
-      return;
     }
-    setInstallHelp((prev) => (prev === 'android' ? null : 'android'));
   }, []);
 
   useEffect(() => {
@@ -1318,10 +1315,10 @@ export function App() {
         <>
           <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-24 sm:pb-28 space-y-2.5 sm:space-y-3">
             {homeTab === 'folders' && showInstallCard && (
-              <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-3.5 sm:p-4 mt-2 mb-8 sm:mb-10 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    Adicione o <strong className="text-white">Sonare</strong> à tela inicial do seu celular para acessar mais rápido como um aplicativo.
+              <div className="mt-2 mb-5 sm:mb-7 space-y-2">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <p className="text-xs sm:text-sm font-medium text-slate-300">
+                    Instale o <strong className="text-white">Sonare</strong> na tela inicial do celular:
                   </p>
                   <button
                     type="button"
@@ -1337,51 +1334,134 @@ export function App() {
                     aria-label="Fechar aviso de instalação"
                     className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => void handleAndroidInstall()}
-                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-                      installHelp === 'android'
-                        ? 'bg-emerald-600 border-emerald-500 text-white'
-                        : 'bg-slate-900 border-slate-700/80 text-slate-200 hover:bg-slate-800'
-                    }`}
+                    onClick={() => {
+                      void handleAndroidInstall();
+                      setInstallManual('android');
+                    }}
+                    className="rounded-2xl border border-emerald-500/30 bg-slate-900/80 hover:bg-slate-800/90 p-3 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
                   >
-                    <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span className="truncate">Tela inicial Android</span>
+                    <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                      <Smartphone className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">Android</div>
+                      <div className="text-[10px] text-emerald-300/90 truncate">Adicionar à tela</div>
+                    </div>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() =>
-                      setInstallHelp((prev) => (prev === 'ios' ? null : 'ios'))
-                    }
-                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-                      installHelp === 'ios'
-                        ? 'bg-indigo-600 border-indigo-500 text-white'
-                        : 'bg-slate-900 border-slate-700/80 text-slate-200 hover:bg-slate-800'
-                    }`}
+                    onClick={() => setInstallManual('ios')}
+                    className="rounded-2xl border border-indigo-500/30 bg-slate-900/80 hover:bg-slate-800/90 p-3 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
                   >
-                    <Share className="w-4 h-4 text-indigo-400 shrink-0" />
-                    <span className="truncate">Tela inicial iOS</span>
+                    <span className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
+                      <Share className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">iPhone</div>
+                      <div className="text-[10px] text-indigo-300/90 truncate">Adicionar à tela</div>
+                    </div>
                   </button>
                 </div>
+              </div>
+            )}
 
-                {installHelp === 'android' && (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/50 px-3.5 py-2.5 text-xs text-emerald-100 leading-relaxed">
-                    <strong>Android (Chrome):</strong> toque nos 3 pontinhos (<strong>⋮</strong>) no canto superior direito e escolha <strong>Adicionar à tela inicial</strong> ou <strong>Instalar aplicativo</strong>.
+            {installManual && (
+              <div
+                className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+                onClick={() => setInstallManual(null)}
+              >
+                <div
+                  className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl space-y-4"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center border shrink-0 ${
+                          installManual === 'android'
+                            ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                            : 'bg-indigo-500/15 border-indigo-500/30 text-indigo-400'
+                        }`}
+                      >
+                        {installManual === 'android' ? (
+                          <Smartphone className="w-4 h-4" />
+                        ) : (
+                          <Share className="w-4 h-4" />
+                        )}
+                      </span>
+                      <div>
+                        <h3 className="text-sm font-bold text-white">
+                          {installManual === 'android'
+                            ? 'Instalar no Android'
+                            : 'Instalar no iPhone'}
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          {installManual === 'android'
+                            ? 'Navegador Google Chrome'
+                            : 'Navegador Safari'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setInstallManual(null)}
+                      aria-label="Fechar manual"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                )}
 
-                {installHelp === 'ios' && (
-                  <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/50 px-3.5 py-2.5 text-xs text-indigo-100 leading-relaxed">
-                    <strong>iPhone / iPad (Safari):</strong> toque no ícone de compartilhar (<strong>↑</strong>) na barra do navegador e selecione <strong>Adicionar à Tela de Início</strong>.
-                  </div>
-                )}
+                  {installManual === 'android' ? (
+                    <div className="space-y-3">
+                      <ol className="text-xs text-slate-200 leading-relaxed space-y-2 list-decimal list-inside">
+                        <li>
+                          Abra o <strong className="text-white">Sonare</strong> no <strong className="text-white">Google Chrome</strong>.
+                        </li>
+                        <li>
+                          Toque nos 3 pontinhos (<strong className="text-white">⋮</strong>) no canto superior direito.
+                        </li>
+                        <li>
+                          Toque em <strong className="text-emerald-300">Adicionar à tela inicial</strong> ou <strong className="text-emerald-300">Instalar aplicativo</strong>.
+                        </li>
+                        <li>
+                          Confirme tocando em <strong className="text-white">Instalar</strong>.
+                        </li>
+                      </ol>
+                    </div>
+                  ) : (
+                    <ol className="text-xs text-slate-200 leading-relaxed space-y-2 list-decimal list-inside">
+                      <li>
+                        Abra o <strong className="text-white">Sonare</strong> no navegador <strong className="text-white">Safari</strong>.
+                      </li>
+                      <li>
+                        Toque no ícone <strong className="text-white">Compartilhar (↑)</strong> na barra inferior ou superior.
+                      </li>
+                      <li>
+                        Role a lista para baixo e toque em <strong className="text-indigo-300">Adicionar à Tela de Início</strong>.
+                      </li>
+                      <li>
+                        Toque em <strong className="text-white">Adicionar</strong> no canto superior direito.
+                      </li>
+                    </ol>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setInstallManual(null)}
+                    className="w-full py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                  >
+                    Entendi
+                  </button>
+                </div>
               </div>
             )}
 
