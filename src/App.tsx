@@ -1308,70 +1308,71 @@ export function App() {
             )}
           </div>
         </div>
+
+        {view === 'folders' && showInstallCard && (
+          <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-2 pb-3 border-t border-slate-800/70 space-y-2">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-xs sm:text-sm font-medium text-slate-300">
+                Instale o <strong className="text-white">Sonare</strong> na tela inicial do celular:
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowInstallCard(false);
+                  try {
+                    localStorage.setItem('soprolab_hide_install_card', '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                title="Fechar"
+                aria-label="Fechar aviso de instalação"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  void handleAndroidInstall();
+                  setInstallManual('android');
+                }}
+                className="rounded-2xl border border-emerald-500/30 bg-slate-900/90 hover:bg-slate-800/90 p-2.5 sm:p-3 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+              >
+                <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                  <Smartphone className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">Android</div>
+                  <div className="text-[10px] text-emerald-300/90 truncate">Adicionar à tela</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setInstallManual('ios')}
+                className="rounded-2xl border border-indigo-500/30 bg-slate-900/90 hover:bg-slate-800/90 p-2.5 sm:p-3 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+              >
+                <span className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
+                  <Share className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">iPhone</div>
+                  <div className="text-[10px] text-indigo-300/90 truncate">Adicionar à tela</div>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* VIEW 1: PÁGINA INICIAL (PASTAS / ESTATÍSTICAS / FAVORITOS / PERFIL) */}
       {view === 'folders' && (
         <>
           <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-24 sm:pb-28 space-y-2.5 sm:space-y-3">
-            {homeTab === 'folders' && showInstallCard && (
-              <div className="mt-2 mb-5 sm:mb-7 space-y-2">
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <p className="text-xs sm:text-sm font-medium text-slate-300">
-                    Instale o <strong className="text-white">Sonare</strong> na tela inicial do celular:
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowInstallCard(false);
-                      try {
-                        localStorage.setItem('soprolab_hide_install_card', '1');
-                      } catch {
-                        // ignore
-                      }
-                    }}
-                    title="Fechar"
-                    aria-label="Fechar aviso de instalação"
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleAndroidInstall();
-                      setInstallManual('android');
-                    }}
-                    className="rounded-2xl border border-emerald-500/30 bg-slate-900/80 hover:bg-slate-800/90 p-3 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-                  >
-                    <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                      <Smartphone className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">Android</div>
-                      <div className="text-[10px] text-emerald-300/90 truncate">Adicionar à tela</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setInstallManual('ios')}
-                    className="rounded-2xl border border-indigo-500/30 bg-slate-900/80 hover:bg-slate-800/90 p-3 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-                  >
-                    <span className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
-                      <Share className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">iPhone</div>
-                      <div className="text-[10px] text-indigo-300/90 truncate">Adicionar à tela</div>
-                    </div>
-                  </button>
-                </div>
-              </div>
-            )}
 
             {installManual && (
               <div
