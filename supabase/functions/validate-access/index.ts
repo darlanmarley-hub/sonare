@@ -126,10 +126,16 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const { data: usersData, error: listErr } = await admin.auth.admin.listUsers();
-    if (listErr) throw listErr;
-
-    const user = usersData.users.find((u) => u.email?.toLowerCase() === email);
+    let user: { id: string; email?: string; user_metadata?: Record<string, unknown> } | undefined;
+    for (let page = 1; page <= 20; page++) {
+      const { data: usersData, error: listErr } = await admin.auth.admin.listUsers({
+        page,
+        perPage: 1000,
+      });
+      if (listErr) throw listErr;
+      user = usersData.users.find((u) => u.email?.toLowerCase() === email);
+      if (user || usersData.users.length < 1000) break;
+    }
     if (!user) {
       return new Response(
         JSON.stringify({

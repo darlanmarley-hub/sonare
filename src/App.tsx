@@ -639,8 +639,12 @@ export function App() {
     setSignedOut(true);
   }, [stopAudio, authUser]);
 
-  const handlePasswordResetRequest = useCallback(
-    async (targetEmail?: string, successText?: string) => {
+  const handleAccessEmailRequest = useCallback(
+    async (
+      targetEmail?: string,
+      successText?: string,
+      mode: 'welcome' | 'recovery' = 'recovery'
+    ) => {
       if (!supabase) return;
       setAuthError(null);
       setAuthMessage(null);
@@ -655,21 +659,40 @@ export function App() {
           body: {
             email,
             redirectTo: window.location.origin,
-            mode: 'recovery',
+            mode,
           },
         });
 
         if (!error && data?.ok) {
           setAuthMessage(
             successText ??
-              'E-mail de recuperação enviado! Verifique sua caixa de entrada para criar sua nova senha.'
+              (mode === 'welcome'
+                ? 'Acesso validado! Enviamos um e-mail para você criar sua senha e entrar.'
+                : 'E-mail de recuperação enviado! Verifique sua caixa de entrada para criar sua nova senha.')
           );
           return;
         }
 
-        const serverError =
+        let serverError: string | null =
           typeof data?.error === 'string' ? data.error : null;
-        if (serverError) {
+
+        if (!serverError && error && typeof error === 'object' && 'context' in error) {
+          try {
+            const ctx = (error as { context?: Response }).context;
+            if (ctx && typeof ctx.json === 'function') {
+              const errJson = (await ctx.json()) as { error?: unknown };
+              if (typeof errJson?.error === 'string') {
+                serverError = errJson.error;
+              }
+            }
+          } catch {
+            // ignore non-JSON error body
+          }
+        }
+
+        const isBrevoFailure =
+          Boolean(serverError && /brevo/i.test(serverError));
+        if (serverError && !isBrevoFailure) {
           setAuthError(serverError);
           return;
         }
@@ -678,10 +701,13 @@ export function App() {
           redirectTo: window.location.origin,
         });
         if (resetErr) {
-          setAuthError(resetErr.message);
+          setAuthError(serverError || resetErr.message);
         } else {
           setAuthMessage(
-            successText ?? 'Link de recuperação enviado para a sua caixa de entrada.'
+            successText ??
+              (mode === 'welcome'
+                ? 'Acesso validado! Enviamos o link de acesso para a sua caixa de entrada.'
+                : 'Link de recuperação enviado para a sua caixa de entrada.')
           );
         }
       } finally {
@@ -689,6 +715,24 @@ export function App() {
       }
     },
     [authEmail]
+  );
+
+  const handlePasswordResetRequest = useCallback(
+    async (targetEmail?: string, successText?: string) => {
+      await handleAccessEmailRequest(targetEmail, successText, 'recovery');
+    },
+    [handleAccessEmailRequest]
+  );
+
+  const handleValidateAccessRequest = useCallback(
+    async (purchaseEmail: string) => {
+      await handleAccessEmailRequest(
+        purchaseEmail,
+        'Acesso validado! Enviamos um e-mail para você criar sua senha e entrar.',
+        'welcome'
+      );
+    },
+    [handleAccessEmailRequest]
   );
 
   const handleUpdatePassword = useCallback(async () => {
@@ -2586,6 +2630,7 @@ export function App() {
       onNewPasswordChange={setNewPassword}
       onSignIn={() => void handleAuthSubmit('signin')}
       onReconnectHere={() => void handleReconnectHere()}
+      onValidateAccess={(purchaseEmail) => handleValidateAccessRequest(purchaseEmail)}
       onResetPassword={(recoveryEmail) => handlePasswordResetRequest(recoveryEmail)}
       onUpdatePassword={() => void handleUpdatePassword()}
       onSignOut={() => void handleSignOut()}

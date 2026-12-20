@@ -20,6 +20,7 @@ interface AuthGateProps {
   onNewPasswordChange: (value: string) => void;
   onSignIn: () => void;
   onReconnectHere?: () => void;
+  onValidateAccess: (purchaseEmail: string) => Promise<void>;
   onResetPassword: (recoveryEmail: string) => Promise<void>;
   onUpdatePassword: () => void;
   onSignOut: () => void;
@@ -52,6 +53,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   onNewPasswordChange,
   onSignIn,
   onReconnectHere,
+  onValidateAccess,
   onResetPassword,
   onUpdatePassword,
   onSignOut,
@@ -59,6 +61,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 }) => {
   const [mountTimeMs] = useState<number>(() => Date.now());
   const [showForgotBox, setShowForgotBox] = useState<boolean>(false);
+  const [showValidateBox, setShowValidateBox] = useState<boolean>(false);
+  const [validateEmail, setValidateEmail] = useState<string>('');
   const [forgotEmail, setForgotEmail] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
@@ -214,8 +218,28 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </h1>
           </div>
 
+          {/* Primeiro acesso / não encontrou o e-mail da Brevo */}
+          {!showForgotBox && !showValidateBox && (
+            <div className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+              <div className="text-xs text-slate-300 leading-relaxed">
+                <span className="font-semibold text-white">Primeiro acesso</span> ou não encontrou o e-mail?
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowValidateBox(true);
+                  setShowForgotBox(false);
+                  if (!validateEmail && email) setValidateEmail(email);
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition-colors cursor-pointer shrink-0 shadow-md"
+              >
+                Valide seu acesso aqui
+              </button>
+            </div>
+          )}
+
           {/* Caixa 1: Acesse sua conta / Faça login para acessar */}
-          {!showForgotBox && (
+          {!showForgotBox && !showValidateBox && (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
             <div>
               <h2 className="text-base font-bold text-white">Acesse sua conta</h2>
@@ -278,6 +302,63 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 Esqueceu a senha?
               </button>
             </div>
+            </div>
+          )}
+
+          {/* Caixa 2: Valide seu acesso aqui (quando clicado no botão verde) */}
+          {showValidateBox && (
+            <div className="space-y-3">
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setShowValidateBox(false)}
+                  className="text-xs text-indigo-300 hover:text-indigo-200 underline cursor-pointer"
+                >
+                  Já possui login e senha? Faça login
+                </button>
+              </div>
+
+              <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-6 space-y-4 shadow-2xl">
+                <div>
+                  <h2 className="text-base font-bold text-white">Valide seu acesso aqui</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Informe o e-mail usado na compra para receber o link de criação de senha e entrar.
+                  </p>
+                </div>
+
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                  <input
+                    type="email"
+                    value={validateEmail}
+                    onChange={(e) => setValidateEmail(e.target.value)}
+                    placeholder="E-mail usado na compra"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                {authError && <p className="text-xs text-rose-300">{authError}</p>}
+                {authMessage && <p className="text-xs text-emerald-300">{authMessage}</p>}
+
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={() => void onValidateAccess(validateEmail)}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-bold text-white transition-colors cursor-pointer shadow-md"
+                >
+                  Validar e-mail de compra
+                </button>
+
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowValidateBox(false)}
+                    className="text-xs text-slate-400 hover:text-slate-200 underline cursor-pointer"
+                  >
+                    Voltar para o login
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
