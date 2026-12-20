@@ -1599,9 +1599,6 @@ export function App() {
                             )}
                             <div className="min-w-0">
                               <div className="text-base font-bold">{st.label}</div>
-                              <div className="text-sm text-slate-300 leading-snug mt-0.5">
-                                {st.focus}
-                              </div>
                             </div>
                           </button>
                         );
@@ -1752,7 +1749,6 @@ export function App() {
                             targetLessonId = ls.id;
                             targetStep = st.step;
                             title = `${ls.title} — ${st.label}`;
-                            subtitle = st.focus;
                           }
                         }
                       }
@@ -2355,11 +2351,6 @@ export function App() {
                       ? currentLesson.title
                       : exercise.title}
                   </h2>
-                  {!fullPageView && (
-                    <p className="text-sm text-slate-600 mt-0.5">
-                      {exercise.subtitle}
-                    </p>
-                  )}
                 </div>
               </div>
 

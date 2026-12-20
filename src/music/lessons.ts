@@ -9089,10 +9089,10 @@ function generateLesson44(
   const t = instrument.transposeSemitones;
   const isBass = instrument.clef === 'bass';
 
-  const octShift = isBass ? -24 : 0;
-  const octLow = isBass ? 1 : 3;
-  const octBase = isBass ? 2 : 4;
-  const octHigh = isBass ? 3 : 5;
+  const octShift = isBass ? -12 : 0;
+  const octLow = isBass ? 2 : 3;
+  const octBase = isBass ? 3 : 4;
+  const octHigh = isBass ? 4 : 5;
 
   const nd = (
     stepLetter: string,
