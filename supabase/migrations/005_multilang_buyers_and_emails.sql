@@ -93,3 +93,6 @@ DROP POLICY IF EXISTS "Users can view own buyers_it row" ON public.buyers_it;
 CREATE POLICY "Users can view own buyers_it row"
   ON public.buyers_it FOR SELECT
   USING (auth.uid() = user_id);
+
+GRANT ALL ON TABLE public.buyers_pt, public.buyers_en, public.buyers_es, public.buyers_it TO service_role;
+GRANT SELECT ON TABLE public.buyers_pt, public.buyers_en, public.buyers_es, public.buyers_it TO authenticated;

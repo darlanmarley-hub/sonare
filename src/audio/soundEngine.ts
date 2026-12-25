@@ -66,6 +66,28 @@ class SoundEngine {
   private metronomeBoost = false;
   private metronomeBusGain: GainNode | null = null;
   private metronomeCompressor: DynamicsCompressorNode | null = null;
+  private masterBusGain: GainNode | null = null;
+  private masterLimiter: DynamicsCompressorNode | null = null;
+
+  private getMasterBus(ctx: AudioContext): GainNode {
+    if (!this.masterBusGain || !this.masterLimiter) {
+      const master = ctx.createGain();
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.setValueAtTime(-8, ctx.currentTime);
+      limiter.knee.setValueAtTime(10, ctx.currentTime);
+      limiter.ratio.setValueAtTime(12, ctx.currentTime);
+      limiter.attack.setValueAtTime(0.002, ctx.currentTime);
+      limiter.release.setValueAtTime(0.12, ctx.currentTime);
+
+      master.gain.setValueAtTime(0.75, ctx.currentTime);
+      master.connect(limiter);
+      limiter.connect(ctx.destination);
+
+      this.masterBusGain = master;
+      this.masterLimiter = limiter;
+    }
+    return this.masterBusGain;
+  }
 
   private getMetronomeBus(ctx: AudioContext): GainNode {
     if (!this.metronomeBusGain || !this.metronomeCompressor) {
@@ -77,9 +99,9 @@ class SoundEngine {
       comp.attack.setValueAtTime(0.001, ctx.currentTime);
       comp.release.setValueAtTime(0.05, ctx.currentTime);
 
-      bus.gain.setValueAtTime(this.metronomeBoost ? 3.2 : 1.0, ctx.currentTime);
+      bus.gain.setValueAtTime(this.metronomeBoost ? 1.8 : 0.85, ctx.currentTime);
       bus.connect(comp);
-      comp.connect(ctx.destination);
+      comp.connect(this.getMasterBus(ctx));
 
       this.metronomeBusGain = bus;
       this.metronomeCompressor = comp;
@@ -91,7 +113,7 @@ class SoundEngine {
     this.metronomeBoost = enabled;
     if (this.ctx && this.metronomeBusGain) {
       this.metronomeBusGain.gain.setValueAtTime(
-        enabled ? 3.2 : 1.0,
+        enabled ? 1.8 : 0.85,
         this.ctx.currentTime
       );
     }
@@ -124,7 +146,8 @@ class SoundEngine {
     const sf = new Soundfont(ctx, {
       instrument: sfName,
       kit: 'MusyngKite',
-      volume: 110,
+      volume: 80,
+      destination: this.getMasterBus(ctx),
       ...(storage ? { storage } : {}),
     });
 
@@ -187,8 +210,14 @@ class SoundEngine {
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx();
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      try {
+        this.ctx = new AudioCtx({ latencyHint: 'playback' });
+      } catch {
+        this.ctx = new AudioCtx();
+      }
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -228,26 +257,63 @@ class SoundEngine {
 
   private playClick(when: number, accented: boolean) {
     const ctx = this.ensureContext();
+    const leadSec = when - ctx.currentTime;
+    if (leadSec > 1.2) {
+      const timer = window.setTimeout(() => {
+        if (this.isPlaying) {
+          this.playClickImmediate(when, accented);
+        }
+      }, Math.max(0, (leadSec - 0.5) * 1000));
+      this.timers.push(timer);
+      return;
+    }
+    this.playClickImmediate(when, accented);
+  }
+
+  private playClickImmediate(when: number, accented: boolean) {
+    const ctx = this.ensureContext();
+    const startAt = Math.max(ctx.currentTime + 0.005, when);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
     osc.type = this.metronomeBoost ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(accented ? 1200 : 880, when);
+    osc.frequency.setValueAtTime(accented ? 1200 : 880, startAt);
 
-    const peak = accented ? 0.25 : 0.14;
-    gain.gain.setValueAtTime(0.001, when);
-    gain.gain.exponentialRampToValueAtTime(peak, when + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.055);
+    const peak = accented ? 0.22 : 0.12;
+    gain.gain.setValueAtTime(0.001, startAt);
+    gain.gain.exponentialRampToValueAtTime(peak, startAt + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.055);
 
     osc.connect(gain);
     gain.connect(this.getMetronomeBus(ctx));
 
-    osc.start(when);
-    osc.stop(when + 0.06);
+    osc.start(startAt);
+    osc.stop(startAt + 0.06);
     this.activeNodes.push(osc, gain);
   }
 
   private playWindNote(
+    when: number,
+    durationSec: number,
+    midi: number,
+    instrumentId: InstrumentId,
+    articulation?: string
+  ) {
+    const ctx = this.ensureContext();
+    const leadSec = when - ctx.currentTime;
+    if (leadSec > 1.2) {
+      const timer = window.setTimeout(() => {
+        if (this.isPlaying) {
+          this.playWindNoteImmediate(when, durationSec, midi, instrumentId, articulation);
+        }
+      }, Math.max(0, (leadSec - 0.5) * 1000));
+      this.timers.push(timer);
+      return;
+    }
+    this.playWindNoteImmediate(when, durationSec, midi, instrumentId, articulation);
+  }
+
+  private playWindNoteImmediate(
     when: number,
     durationSec: number,
     midi: number,
@@ -259,19 +325,21 @@ class SoundEngine {
         ? Math.min(durationSec * 0.5, 0.22)
         : durationSec * 0.92;
 
+    const ctx = this.ensureContext();
+    const startAt = Math.max(ctx.currentTime + 0.005, when);
+
     const sf = this.soundfonts.get(instrumentId);
     if (sf && this.soundfontReady.get(instrumentId)) {
-      const velocity = articulation === 'accent' ? 115 : 95;
+      const velocity = articulation === 'accent' ? 96 : 82;
       sf.start({
         note: midi,
-        time: when,
+        time: startAt,
         duration: effectiveDur,
         velocity,
       });
       return;
     }
 
-    const ctx = this.ensureContext();
     const freq = midiToFreq(midi);
 
     const osc1 = ctx.createOscillator();
@@ -280,34 +348,34 @@ class SoundEngine {
     const gain = ctx.createGain();
 
     osc1.type = 'triangle';
-    osc1.frequency.setValueAtTime(freq, when);
+    osc1.frequency.setValueAtTime(freq, startAt);
 
     osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(freq * 2, when);
+    osc2.frequency.setValueAtTime(freq * 2, startAt);
 
     const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.15, when);
+    subGain.gain.setValueAtTime(0.15, startAt);
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(2800, freq * 4.5), when);
+    filter.frequency.setValueAtTime(Math.min(2800, freq * 4.5), startAt);
 
-    const peak = articulation === 'accent' ? 0.26 : 0.2;
+    const peak = articulation === 'accent' ? 0.22 : 0.17;
 
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(peak, when + 0.025);
-    gain.gain.setValueAtTime(peak * 0.85, when + Math.max(0.03, effectiveDur - 0.04));
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + effectiveDur);
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.linearRampToValueAtTime(peak, startAt + 0.025);
+    gain.gain.setValueAtTime(peak * 0.85, startAt + Math.max(0.03, effectiveDur - 0.04));
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + effectiveDur);
 
     osc1.connect(filter);
     osc2.connect(subGain);
     subGain.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getMasterBus(ctx));
 
-    osc1.start(when);
-    osc2.start(when);
-    osc1.stop(when + effectiveDur + 0.02);
-    osc2.stop(when + effectiveDur + 0.02);
+    osc1.start(startAt);
+    osc2.start(startAt);
+    osc1.stop(startAt + effectiveDur + 0.02);
+    osc2.stop(startAt + effectiveDur + 0.02);
 
     this.activeNodes.push(osc1, osc2, subGain, filter, gain);
   }
@@ -674,7 +742,7 @@ class SoundEngine {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getMasterBus(ctx));
 
     osc.start();
     this.droneOsc = osc;
@@ -714,7 +782,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getMasterBus(ctx));
 
     osc.start(now);
     osc.stop(now + 0.05);
