@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, LogOut, Mail, ShieldAlert } from 'lucide-react';
+import { Eye, EyeOff, Globe, KeyRound, Lock, LogOut, Mail, ShieldAlert } from 'lucide-react';
 import type { CloudSubscription } from '../lib/supabaseSync';
+import {
+  AUTH_TRANSLATIONS,
+  LANGUAGE_OPTIONS,
+  type LanguageId,
+} from '../i18n/translations';
 
 interface AuthGateProps {
   loadingInitial: boolean;
@@ -9,6 +14,8 @@ interface AuthGateProps {
   kickedEmail?: string | null;
   recoveryMode: boolean;
   subscription: CloudSubscription | null;
+  lang?: LanguageId;
+  onLanguageChange?: (lang: LanguageId) => void;
   email: string;
   password: string;
   newPassword: string;
@@ -42,6 +49,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   kickedEmail = null,
   recoveryMode,
   subscription,
+  lang = 'pt',
+  onLanguageChange,
   email,
   password,
   newPassword,
@@ -69,11 +78,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
   const [showLoginPassword, setShowLoginPassword] = useState<boolean>(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const t = AUTH_TRANSLATIONS[lang];
 
   if (loadingInitial) {
     return (
       <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-200 flex items-center justify-center p-4">
-        <div className="text-sm text-slate-400 animate-pulse">Verificando sessão...</div>
+        <div className="text-sm text-slate-400 animate-pulse">{t.checkingSession}</div>
       </div>
     );
   }
@@ -81,7 +91,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   if (recoveryMode) {
     const handleSavePassword = () => {
       if (newPassword !== confirmPassword) {
-        setLocalError('As senhas não coincidem. Digite a mesma senha nos dois campos.');
+        setLocalError(t.passwordsMismatch);
         return;
       }
       setLocalError(null);
@@ -94,8 +104,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <div className="flex items-center gap-3">
             <img src="/pwa-192x192.png" alt="Sonare" className="w-10 h-10 rounded-xl" />
             <div>
-              <h1 className="text-base font-bold text-white">Definir nova senha</h1>
-              <p className="text-xs text-slate-400">Sonare — Método Digital de Sopros</p>
+              <h1 className="text-base font-bold text-white">{t.resetPasswordTitle}</h1>
+              <p className="text-xs text-slate-400">{t.resetPasswordDesc}</p>
             </div>
           </div>
 
@@ -109,13 +119,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   setLocalError(null);
                   onNewPasswordChange(e.target.value);
                 }}
-                placeholder="Nova senha (mín. 6 caracteres)"
+                placeholder={t.newPasswordPlaceholder}
                 className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
               <button
                 type="button"
                 onClick={() => setShowNewPassword((v) => !v)}
-                aria-label={showNewPassword ? 'Ocultar senha' : 'Ver senha'}
+                aria-label={showNewPassword ? t.hidePassword : t.showPassword}
                 className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 cursor-pointer"
               >
                 {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -131,13 +141,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   setLocalError(null);
                   setConfirmPassword(e.target.value);
                 }}
-                placeholder="Repetir nova senha"
+                placeholder={t.repeatPasswordPlaceholder}
                 className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword((v) => !v)}
-                aria-label={showConfirmPassword ? 'Ocultar senha' : 'Ver senha'}
+                aria-label={showConfirmPassword ? t.hidePassword : t.showPassword}
                 className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 cursor-pointer"
               >
                 {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -156,7 +166,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             onClick={handleSavePassword}
             className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer"
           >
-            Salvar nova senha
+            {t.saveNewPassword}
           </button>
         </div>
       </div>
@@ -174,10 +184,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           />
           <div className="space-y-1">
             <h1 className="text-base font-bold text-white">
-              Conectado em outro dispositivo
+              {t.kickedTitle}
             </h1>
             <p className="text-xs text-slate-400">
-              Sua conta{kickedEmail ? ` (${kickedEmail})` : ''} está ativa em outro aparelho no momento.
+              {kickedEmail ? `(${kickedEmail}) — ` : ''}{t.kickedDesc}
             </p>
           </div>
 
@@ -187,7 +197,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             onClick={onReconnectHere}
             className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-semibold text-white transition-colors cursor-pointer shadow-md"
           >
-            Entrar neste dispositivo agora
+            {t.reconnectHere}
           </button>
 
           <button
@@ -195,7 +205,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             onClick={onSignOut}
             className="w-full py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
           >
-            Sair / usar outra conta
+            {t.signOutThisAccount}
           </button>
         </div>
       </div>
@@ -206,6 +216,26 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     return (
       <div className="min-h-[100dvh] w-full overflow-x-hidden bg-slate-950 text-slate-100 flex items-center justify-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-md space-y-4">
+          {onLanguageChange && (
+            <div className="flex justify-end">
+              <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500">
+                <Globe className="w-4 h-4 text-indigo-400 shrink-0" />
+                <select
+                  aria-label="Idioma"
+                  value={lang}
+                  onChange={(e) => onLanguageChange(e.target.value as LanguageId)}
+                  className="bg-slate-900 text-slate-100 text-xs sm:text-sm font-semibold focus:outline-none cursor-pointer pr-1"
+                >
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           {/* Topo: Bem-vindo ao aplicativo web Sonare */}
           <div className="text-center space-y-2.5">
             <img
@@ -214,7 +244,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               className="w-14 h-14 rounded-2xl mx-auto shadow-lg shadow-indigo-600/25"
             />
             <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Bem-vindo ao aplicativo web Sonare
+              {t.welcomeTitle}
             </h1>
           </div>
 
@@ -222,7 +252,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           {!showForgotBox && !showValidateBox && (
             <div className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
               <div className="text-xs text-slate-300 leading-relaxed">
-                <span className="font-semibold text-white">Primeiro acesso</span> ou não encontrou o e-mail?
+                <span className="font-semibold text-white">{t.firstAccessLead}</span> {t.firstAccessOrMissing}
               </div>
               <button
                 type="button"
@@ -233,7 +263,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 }}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition-colors cursor-pointer shrink-0 shadow-md"
               >
-                Valide seu acesso aqui
+                {t.validateButton}
               </button>
             </div>
           )}
@@ -242,8 +272,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           {!showForgotBox && !showValidateBox && (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
             <div>
-              <h2 className="text-base font-bold text-white">Acesse sua conta</h2>
-              <p className="text-xs text-slate-400 mt-0.5">Faça login para acessar</p>
+              <h2 className="text-base font-bold text-white">{t.accessAccountTitle}</h2>
+              <p className="text-xs text-slate-400 mt-0.5">{t.accessAccountSubtitle}</p>
             </div>
 
             <div className="space-y-3">
@@ -253,7 +283,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   type="email"
                   value={email}
                   onChange={(e) => onEmailChange(e.target.value)}
-                  placeholder="E-mail"
+                  placeholder={t.emailPlaceholder}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -264,13 +294,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   type={showLoginPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => onPasswordChange(e.target.value)}
-                  placeholder="Senha"
+                  placeholder={t.passwordPlaceholder}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
                   type="button"
                   onClick={() => setShowLoginPassword((v) => !v)}
-                  aria-label={showLoginPassword ? 'Ocultar senha' : 'Ver senha'}
+                  aria-label={showLoginPassword ? t.hidePassword : t.showPassword}
                   className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 cursor-pointer"
                 >
                   {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -287,7 +317,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               onClick={onSignIn}
               className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-sm font-semibold text-white transition-colors cursor-pointer shadow-md"
             >
-              Entrar
+              {t.signInButton}
             </button>
 
             <div className="text-center">
@@ -299,7 +329,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 }}
                 className="text-xs text-indigo-300 hover:text-indigo-200 underline cursor-pointer"
               >
-                Esqueceu a senha?
+                {t.forgotPasswordLink}
               </button>
             </div>
             </div>
@@ -314,15 +344,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   onClick={() => setShowValidateBox(false)}
                   className="text-xs text-indigo-300 hover:text-indigo-200 underline cursor-pointer"
                 >
-                  Já possui login e senha? Faça login
+                  {t.alreadyHaveLogin}
                 </button>
               </div>
 
               <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-6 space-y-4 shadow-2xl">
                 <div>
-                  <h2 className="text-base font-bold text-white">Valide seu acesso aqui</h2>
+                  <h2 className="text-base font-bold text-white">{t.validateButton}</h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Informe o e-mail usado na compra para receber o link de criação de senha e entrar.
+                    {t.validateBoxDesc}
                   </p>
                 </div>
 
@@ -332,7 +362,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     type="email"
                     value={validateEmail}
                     onChange={(e) => setValidateEmail(e.target.value)}
-                    placeholder="E-mail usado na compra"
+                    placeholder={t.purchaseEmailPlaceholder}
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -346,7 +376,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   onClick={() => void onValidateAccess(validateEmail)}
                   className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-bold text-white transition-colors cursor-pointer shadow-md"
                 >
-                  Validar e-mail de compra
+                  {t.validateEmailButton}
                 </button>
 
                 <div className="text-center">
@@ -355,7 +385,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     onClick={() => setShowValidateBox(false)}
                     className="text-xs text-slate-400 hover:text-slate-200 underline cursor-pointer"
                   >
-                    Voltar para o login
+                    {t.backToLogin}
                   </button>
                 </div>
               </div>
@@ -367,10 +397,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-indigo-400" />
-                <h2 className="text-base font-bold text-white">Recuperação de senha</h2>
+                <h2 className="text-base font-bold text-white">{t.recoveryTitle}</h2>
               </div>
               <p className="text-xs text-slate-400">
-                Informe o e-mail da sua conta para receber o link de redefinição.
+                {t.recoveryDesc}
               </p>
 
               <div className="relative">
@@ -379,7 +409,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   type="email"
                   value={forgotEmail}
                   onChange={(e) => setForgotEmail(e.target.value)}
-                  placeholder="Digite o e-mail da sua conta"
+                  placeholder={t.recoveryEmailPlaceholder}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -393,7 +423,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 onClick={() => void onResetPassword(forgotEmail)}
                 className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer"
               >
-                Enviar e-mail de recuperação
+                {t.sendRecoveryEmail}
               </button>
 
               <div className="text-center">
@@ -402,7 +432,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   onClick={() => setShowForgotBox(false)}
                   className="text-xs text-slate-400 hover:text-slate-200 underline cursor-pointer"
                 >
-                  Voltar para o login
+                  {t.backToLogin}
                 </button>
               </div>
             </div>
@@ -429,13 +459,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <div className="space-y-1">
             <h1 className="text-base font-bold text-white">
               {subscription.status === 'reembolsado'
-                ? 'Acesso reembolsado'
-                : 'Assinatura inativa'}
+                ? t.refundedTitle
+                : t.inactiveTitle}
             </h1>
             <p className="text-xs text-slate-400">
               {subscription.status === 'reembolsado'
-                ? 'Esta conta teve o acesso encerrado automaticamente após reembolso.'
-                : 'Sua assinatura anual expirou ou foi cancelada.'}
+                ? t.refundedDesc
+                : t.inactiveDesc}
             </p>
           </div>
           <button
@@ -444,7 +474,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
-            <span>Sair da conta</span>
+            <span>{t.signOutButton}</span>
           </button>
         </div>
       </div>

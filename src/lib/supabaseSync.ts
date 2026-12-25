@@ -5,6 +5,7 @@ export interface CloudProfile {
   display_name: string;
   avatar_url: string | null;
   instrument_id: InstrumentId;
+  language?: 'pt' | 'en' | 'es' | 'it';
 }
 
 export interface CloudSubscription {
@@ -26,7 +27,7 @@ export async function fetchCloudState(userId: string): Promise<CloudState | null
   const [profileRes, progressRes, favRes, subRes] = await Promise.all([
     supabase
       .from('profiles')
-      .select('display_name, avatar_url, instrument_id')
+      .select('display_name, avatar_url, instrument_id, language')
       .eq('id', userId)
       .maybeSingle(),
     supabase.from('user_progress').select('item_key').eq('user_id', userId),
@@ -48,6 +49,7 @@ export async function fetchCloudState(userId: string): Promise<CloudState | null
           display_name: profileRes.data.display_name ?? 'Estudante',
           avatar_url: profileRes.data.avatar_url ?? null,
           instrument_id: (profileRes.data.instrument_id as InstrumentId) || 'clarinet',
+          language: (profileRes.data.language as 'pt' | 'en' | 'es' | 'it') || 'pt',
         }
       : null,
     subscription: subRes.data

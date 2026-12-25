@@ -14,6 +14,7 @@ import {
   Flame,
   Folder,
   FolderOpen,
+  Globe,
   Heart,
   Home,
   LogOut,
@@ -38,6 +39,15 @@ import { midiToPtName, PitchDetector } from './audio/pitchDetector';
 import { soundEngine } from './audio/soundEngine';
 import { setScrubbingActive } from './components/sheetLabelHelper';
 import { cacheAppShellForOffline } from './lib/offlineCache';
+import {
+  LANGUAGE_OPTIONS,
+  TRANSLATIONS,
+  getInstrumentI18n,
+  translateLessonTitle,
+  translateNoteLabel,
+  translateStepLabel,
+  type LanguageId,
+} from './i18n/translations';
 import { FullLessonSheet } from './components/FullLessonSheet';
 import { AuthGate } from './components/AuthGate';
 import { SheetMusic } from './components/SheetMusic';
@@ -73,6 +83,23 @@ export function App() {
     const saved = localStorage.getItem('soprolab_instrument');
     return saved && saved in INSTRUMENTS ? (saved as InstrumentId) : 'clarinet';
   });
+  const [lang, setLang] = useState<LanguageId>(() => {
+    try {
+      const fromUrl =
+        typeof window !== 'undefined'
+          ? (new URLSearchParams(window.location.search).get('lang') as LanguageId | null)
+          : null;
+      if (fromUrl && TRANSLATIONS[fromUrl]) {
+        localStorage.setItem('soprolab_language', fromUrl);
+        return fromUrl;
+      }
+      const saved = localStorage.getItem('soprolab_language') as LanguageId | null;
+      return saved && TRANSLATIONS[saved] ? saved : 'pt';
+    } catch {
+      return 'pt';
+    }
+  });
+  const t = TRANSLATIONS[lang];
   const [seed, setSeed] = useState<number>(() => Date.now());
 
   const [bpm, setBpm] = useState<number>(72);
@@ -176,7 +203,7 @@ export function App() {
   const [installManual, setInstallManual] = useState<'android' | 'ios' | null>(null);
   const [showInstallCard, setShowInstallCard] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('soprolab_hide_install_card') !== '1';
+      return localStorage.getItem('soprolab_hide_install_card_v2') !== '1';
     } catch {
       return true;
     }
@@ -660,6 +687,7 @@ export function App() {
             email,
             redirectTo: window.location.origin,
             mode,
+            lang,
           },
         });
 
@@ -714,7 +742,7 @@ export function App() {
         setAuthLoading(false);
       }
     },
-    [authEmail]
+    [authEmail, lang]
   );
 
   const handlePasswordResetRequest = useCallback(
@@ -1305,7 +1333,7 @@ export function App() {
               stopAudio();
               setView('folders');
             }}
-            className="flex items-center gap-2.5 sm:gap-3 min-w-0 cursor-pointer"
+            className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 cursor-pointer"
           >
             <img
               src="/pwa-192x192.png"
@@ -1316,8 +1344,8 @@ export function App() {
               <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-none">
                 Sonare
               </h1>
-              <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 truncate">
-                Sua prática. Sua evolução. Sua música
+              <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5 leading-tight">
+                {t.tagline}
               </p>
             </div>
           </div>
@@ -1325,31 +1353,60 @@ export function App() {
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 border border-slate-700/70 text-xs font-medium text-amber-300">
               <Flame className="w-3.5 h-3.5 text-amber-400" />
-              <span>{completedCount} concluídos</span>
+              <span>{completedCount} {t.completedCount}</span>
             </div>
 
-            <select
-              aria-label="Instrumento"
-              value={instrumentId}
-              onChange={(e) => handleInstrumentChange(e.target.value as InstrumentId)}
-              className="bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm rounded-lg px-2 sm:px-3 py-1.5 max-w-[132px] sm:max-w-none font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              {INSTRUMENT_LIST.map((inst) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.shortName}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-1.5 justify-end">
+              {view === 'folders' ? (
+                <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500">
+                  <Globe className="w-4 h-4 text-indigo-400 shrink-0" />
+                  <select
+                    aria-label={t.languageLabel}
+                    title={t.languageLabel}
+                    value={lang}
+                    onChange={(e) => {
+                      const next = e.target.value as LanguageId;
+                      setLang(next);
+                      try {
+                        localStorage.setItem('soprolab_language', next);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="bg-slate-800 text-slate-100 text-xs sm:text-sm font-semibold focus:outline-none cursor-pointer pr-1"
+                  >
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <>
+                  <select
+                    aria-label={t.instrumentLabel}
+                    value={instrumentId}
+                    onChange={(e) => handleInstrumentChange(e.target.value as InstrumentId)}
+                    className="max-w-[132px] sm:max-w-none bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm rounded-lg px-2.5 py-1.5 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {INSTRUMENT_LIST.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {getInstrumentI18n(inst.id, lang).short}
+                      </option>
+                    ))}
+                  </select>
 
-            {view === 'sheet' && (
-              <button
-                onClick={() => window.print()}
-                title="Imprimir ou salvar PDF"
-                className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-              </button>
-            )}
+                  <button
+                    onClick={() => window.print()}
+                    title={t.printTitle}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1357,20 +1414,20 @@ export function App() {
           <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-2 pb-3 border-t border-slate-800/70 space-y-2">
             <div className="flex items-center justify-between gap-2 px-1">
               <p className="text-xs sm:text-sm font-medium text-slate-300">
-                Instale o <strong className="text-white">Sonare</strong> na tela inicial do celular:
+                {t.installPrompt}
               </p>
               <button
                 type="button"
                 onClick={() => {
                   setShowInstallCard(false);
                   try {
-                    localStorage.setItem('soprolab_hide_install_card', '1');
+                    localStorage.setItem('soprolab_hide_install_card_v2', '1');
                   } catch {
                     // ignore
                   }
                 }}
-                title="Fechar"
-                aria-label="Fechar aviso de instalação"
+                title={t.closeLabel}
+                aria-label={t.closeLabel}
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
@@ -1390,8 +1447,8 @@ export function App() {
                   <Smartphone className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">Android</div>
-                  <div className="text-[10px] text-emerald-300/90 truncate">Adicionar à tela</div>
+                  <div className="text-xs font-bold text-white truncate">{t.androidLabel}</div>
+                  <div className="text-[10px] text-emerald-300/90 truncate">{t.addToScreen}</div>
                 </div>
               </button>
 
@@ -1404,8 +1461,8 @@ export function App() {
                   <Share className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">iPhone</div>
-                  <div className="text-[10px] text-indigo-300/90 truncate">Adicionar à tela</div>
+                  <div className="text-xs font-bold text-white truncate">{t.iosLabel}</div>
+                  <div className="text-[10px] text-indigo-300/90 truncate">{t.addToScreen}</div>
                 </div>
               </button>
             </div>
@@ -1445,20 +1502,20 @@ export function App() {
                       <div>
                         <h3 className="text-sm font-bold text-white">
                           {installManual === 'android'
-                            ? 'Instalar no Android'
-                            : 'Instalar no iPhone'}
+                            ? t.installOnAndroid
+                            : t.installOnIos}
                         </h3>
                         <p className="text-[11px] text-slate-400">
                           {installManual === 'android'
-                            ? 'Navegador Google Chrome'
-                            : 'Navegador Safari'}
+                            ? t.chromeBrowser
+                            : t.safariBrowser}
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setInstallManual(null)}
-                      aria-label="Fechar manual"
+                      aria-label={t.closeLabel}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
@@ -1468,34 +1525,16 @@ export function App() {
                   {installManual === 'android' ? (
                     <div className="space-y-3">
                       <ol className="text-xs text-slate-200 leading-relaxed space-y-2 list-decimal list-inside">
-                        <li>
-                          Abra o <strong className="text-white">Sonare</strong> no <strong className="text-white">Google Chrome</strong>.
-                        </li>
-                        <li>
-                          Toque nos 3 pontinhos (<strong className="text-white">⋮</strong>) no canto superior direito.
-                        </li>
-                        <li>
-                          Toque em <strong className="text-emerald-300">Adicionar à tela inicial</strong> ou <strong className="text-emerald-300">Instalar aplicativo</strong>.
-                        </li>
-                        <li>
-                          Confirme tocando em <strong className="text-white">Instalar</strong>.
-                        </li>
+                        {t.androidSteps.map((stepText, idx) => (
+                          <li key={idx}>{stepText}</li>
+                        ))}
                       </ol>
                     </div>
                   ) : (
                     <ol className="text-xs text-slate-200 leading-relaxed space-y-2 list-decimal list-inside">
-                      <li>
-                        Abra o <strong className="text-white">Sonare</strong> no navegador <strong className="text-white">Safari</strong>.
-                      </li>
-                      <li>
-                        Toque no ícone <strong className="text-white">Compartilhar (↑)</strong> na barra inferior ou superior.
-                      </li>
-                      <li>
-                        Role a lista para baixo e toque em <strong className="text-indigo-300">Adicionar à Tela de Início</strong>.
-                      </li>
-                      <li>
-                        Toque em <strong className="text-white">Adicionar</strong> no canto superior direito.
-                      </li>
+                      {t.iosSteps.map((stepText, idx) => (
+                        <li key={idx}>{stepText}</li>
+                      ))}
                     </ol>
                   )}
 
@@ -1504,9 +1543,29 @@ export function App() {
                     onClick={() => setInstallManual(null)}
                     className="w-full py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
                   >
-                    Entendi
+                    {t.gotIt}
                   </button>
                 </div>
+              </div>
+            )}
+
+            {homeTab === 'folders' && (
+              <div className="bg-gradient-to-r from-indigo-950/80 via-slate-900/90 to-indigo-950/70 border border-indigo-500/45 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-lg shadow-indigo-950/30">
+                <span className="text-sm font-bold text-indigo-200 shrink-0">
+                  {t.instrumentLabel}:
+                </span>
+                <select
+                  aria-label={t.instrumentLabel}
+                  value={instrumentId}
+                  onChange={(e) => handleInstrumentChange(e.target.value as InstrumentId)}
+                  className="flex-1 sm:flex-none sm:min-w-[260px] bg-indigo-600/25 hover:bg-indigo-600/35 border border-indigo-400/60 text-white text-sm sm:text-base rounded-xl px-3.5 py-2.5 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer transition-colors"
+                >
+                  {INSTRUMENT_LIST.map((inst) => (
+                    <option key={inst.id} value={inst.id} className="bg-slate-900 text-white">
+                      {getInstrumentI18n(inst.id, lang).name}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
@@ -1532,10 +1591,10 @@ export function App() {
                     </div>
                     <div className="min-w-0">
                       <h2 className="text-lg sm:text-xl font-bold text-white truncate">
-                        {ls.title}
+                        {translateLessonTitle(ls.id, ls.title, lang)}
                       </h2>
                       <p className="text-sm text-slate-400 mt-0.5">
-                        {ls.steps.length - 1} exercícios + variação
+                        {ls.steps.length} {t.exercisesWord}
                       </p>
                     </div>
                   </div>
@@ -1566,7 +1625,7 @@ export function App() {
                             ) : (
                               <BookOpen className="w-5 h-5 text-indigo-400" />
                             )}
-                            Partitura Completa (Todos os Exercícios)
+                            {t.fullLessonTitle} ({t.fullLessonSubtitle})
                           </span>
                           <ChevronRight className="w-5 h-5" />
                         </button>
@@ -1598,7 +1657,7 @@ export function App() {
                               <FileMusic className="w-4 h-4 text-indigo-400 shrink-0" />
                             )}
                             <div className="min-w-0">
-                              <div className="text-base font-bold">{st.label}</div>
+                              <div className="text-base font-bold">{translateStepLabel(st.label, lang)}</div>
                             </div>
                           </button>
                         );
@@ -1618,7 +1677,7 @@ export function App() {
                       return (
                         <div className="pt-2 border-t border-slate-800/70">
                           <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
-                            <span>Progresso dos exercícios</span>
+                            <span>{t.progressLabel}</span>
                             <span className="font-mono font-semibold text-slate-300">
                               {completedSteps}/{totalSteps} ({pct}%)
                             </span>
@@ -1651,33 +1710,33 @@ export function App() {
 
               return (
                 <div className="space-y-4">
-                  <h2 className="text-lg font-bold text-white px-1">Estatísticas de Estudo</h2>
+                  <h2 className="text-lg font-bold text-white px-1">{t.statsTitle}</h2>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-                      <div className="text-xs text-slate-400">Exercícios feitos</div>
+                      <div className="text-xs text-slate-400">{t.exercisesDone}</div>
                       <div className="text-2xl font-bold text-white mt-1">
                         {totalDoneExercises}
                         <span className="text-sm font-normal text-slate-400">/{totalStepsAll}</span>
                       </div>
                     </div>
                     <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-                      <div className="text-xs text-slate-400">Progresso geral</div>
+                      <div className="text-xs text-slate-400">{t.overallProgress}</div>
                       <div className="text-2xl font-bold text-emerald-400 mt-1">{overallPct}%</div>
                     </div>
                     <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-                      <div className="text-xs text-slate-400">Favoritos</div>
+                      <div className="text-xs text-slate-400">{t.favoritesWord}</div>
                       <div className="text-2xl font-bold text-rose-400 mt-1">
                         {favoriteKeys.length}
                       </div>
                     </div>
                     <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-                      <div className="text-xs text-slate-400">Concluídos total</div>
+                      <div className="text-xs text-slate-400">{t.totalCompleted}</div>
                       <div className="text-2xl font-bold text-amber-400 mt-1">{completedCount}</div>
                     </div>
                   </div>
 
                   <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3">
-                    <div className="text-sm font-semibold text-slate-200">Progresso por Lição</div>
+                    <div className="text-sm font-semibold text-slate-200">{t.progressByLesson}</div>
                     <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
                       {LESSONS.map((ls) => {
                         const done = ls.steps.filter((st) =>
@@ -1688,7 +1747,9 @@ export function App() {
                         return (
                           <div key={ls.id} className="space-y-1">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="text-slate-300 truncate pr-2">{ls.title}</span>
+                              <span className="text-slate-300 truncate pr-2">
+                                {translateLessonTitle(ls.id, ls.title, lang)}
+                              </span>
                               <span className="font-mono text-slate-400 shrink-0">
                                 {done}/{ls.steps.length} ({pct}%)
                               </span>
@@ -1710,15 +1771,15 @@ export function App() {
 
             {homeTab === 'favorites' && (
               <div className="space-y-4">
-                <h2 className="text-lg font-bold text-white px-1">Favoritos</h2>
+                <h2 className="text-lg font-bold text-white px-1">{t.favoritesTitle}</h2>
                 {favoriteKeys.length === 0 ? (
                   <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
                     <Heart className="w-8 h-8 text-slate-600 mx-auto" />
                     <p className="text-sm font-medium text-slate-300">
-                      Nenhum exercício favoritado ainda.
+                      {t.noFavoritesYet}
                     </p>
                     <p className="text-xs text-slate-500">
-                      Abra qualquer exercício e toque no coração abaixo da casinha Home para salvar aqui.
+                      {t.noFavoritesHint}
                     </p>
                   </div>
                 ) : (
@@ -1735,8 +1796,8 @@ export function App() {
                         const ls = LESSONS.find((l) => l.id === lId);
                         if (ls) {
                           targetLessonId = ls.id;
-                          title = ls.title;
-                          subtitle = 'Folha Completa da Lição';
+                          title = translateLessonTitle(ls.id, ls.title, lang);
+                          subtitle = t.fullLessonTitle;
                         }
                       } else {
                         const match = key.match(/^(.+)-step(\d+)$/);
@@ -1748,7 +1809,7 @@ export function App() {
                           if (ls && st) {
                             targetLessonId = ls.id;
                             targetStep = st.step;
-                            title = `${ls.title} — ${st.label}`;
+                            title = `${translateLessonTitle(ls.id, ls.title, lang)} — ${translateStepLabel(st.label, lang)}`;
                           }
                         }
                       }
@@ -1799,7 +1860,7 @@ export function App() {
             {homeTab === 'profile' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between px-1">
-                  <h2 className="text-lg font-bold text-white">Perfil</h2>
+                  <h2 className="text-lg font-bold text-white">{t.profileTitle}</h2>
                   <span
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
                       signedOut
@@ -1820,12 +1881,12 @@ export function App() {
                     />
                     <span>
                       {signedOut
-                        ? 'Desconectado'
+                        ? t.statusDisconnected
                         : offlineMode
-                        ? 'Modo Offline'
+                        ? t.statusOfflineMode
                         : isOnline
-                        ? 'Conta online'
-                        : 'Offline'}
+                        ? t.statusOnline
+                        : t.statusOffline}
                     </span>
                   </span>
                 </div>
@@ -1867,7 +1928,7 @@ export function App() {
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-1.5">
-                      <label className="block text-xs text-slate-400">Nome do estudante</label>
+                      <label className="block text-xs text-slate-400">{t.studentNameLabel}</label>
                       <input
                         type="text"
                         value={profileName}
@@ -1879,7 +1940,7 @@ export function App() {
                             void upsertCloudProfile(authUser.id, { display_name: val || 'Estudante' });
                           }
                         }}
-                        placeholder="Seu nome"
+                        placeholder={t.studentNamePlaceholder}
                         className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                       {profilePhoto && (
@@ -1894,27 +1955,27 @@ export function App() {
                           }}
                           className="text-[11px] text-slate-400 hover:text-rose-300 cursor-pointer"
                         >
-                          Remover foto
+                          {t.removePhoto}
                         </button>
                       )}
                     </div>
                   </div>
 
                   <div className="pt-2 border-t border-slate-800 space-y-1.5">
-                    <div className="text-xs text-slate-400">Instrumento selecionado</div>
+                    <div className="text-xs text-slate-400">{t.selectedInstrument}</div>
                     <div className="text-sm font-semibold text-white">
-                      {INSTRUMENTS[instrumentId].name}{' '}
+                      {getInstrumentI18n(instrumentId, lang).name}{' '}
                       <span className="text-xs font-normal text-indigo-300">
-                        ({INSTRUMENTS[instrumentId].transpositionLabel})
+                        ({getInstrumentI18n(instrumentId, lang).transposition})
                       </span>
                     </div>
                   </div>
 
                   <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-xs font-semibold text-slate-300">Progresso salvo</div>
+                      <div className="text-xs font-semibold text-slate-300">{t.savedProgress}</div>
                       <div className="text-xs text-slate-500">
-                        {completedCount} concluídos • {favoriteKeys.length} favoritos
+                        {t.completedAndFavorites(completedCount, favoriteKeys.length)}
                       </div>
                     </div>
                     {completedCount > 0 && (
@@ -1929,7 +1990,7 @@ export function App() {
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Zerar progresso</span>
+                        <span>{t.resetProgress}</span>
                       </button>
                     )}
                   </div>
@@ -2058,10 +2119,10 @@ export function App() {
                           ) : (
                             <CloudOff className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                           )}
-                          <span>Modo Offline</span>
+                          <span>{t.offlineModeTitle}</span>
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                          Baixe as partituras e os sons dos instrumentos para estudar sem internet.
+                          {t.offlineModeDesc}
                         </p>
                       </div>
                       <button
@@ -2097,10 +2158,10 @@ export function App() {
                       <Download className={`w-3.5 h-3.5 ${offlineDownloading ? 'animate-bounce' : ''}`} />
                       <span>
                         {offlineDownloading
-                          ? 'Baixando para uso offline...'
+                          ? t.offlineDownloadingBtn
                           : offlineMode
-                          ? 'Atualizar arquivos e sons offline'
-                          : 'Deixar app disponível offline'}
+                          ? t.offlineUpdateBtn
+                          : t.offlineEnableBtn}
                       </span>
                     </button>
 
@@ -2117,7 +2178,7 @@ export function App() {
                       className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-indigo-500/40 bg-indigo-600/20 hover:bg-indigo-600/30 text-xs font-semibold text-indigo-200 transition-colors cursor-pointer"
                     >
                       <RefreshCw className="w-4 h-4" />
-                      <span>Atualizar App</span>
+                      <span>{t.refreshApp}</span>
                     </button>
 
                     <button
@@ -2125,20 +2186,20 @@ export function App() {
                       className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rose-500/40 bg-rose-600/15 hover:bg-rose-600/25 text-xs font-semibold text-rose-200 transition-colors cursor-pointer"
                     >
                       <LogOut className="w-4 h-4" />
-                      <span>Sair da conta</span>
+                      <span>{t.signOut}</span>
                     </button>
                   </div>
 
                   {signedOut && (
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 flex items-center justify-between gap-3">
                       <span className="text-xs text-amber-200">
-                        Você saiu da conta local.
+                        {t.signedOutLocal}
                       </span>
                       <button
                         onClick={() => setSignedOut(false)}
                         className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold hover:bg-amber-400 cursor-pointer shrink-0"
                       >
-                        Entrar novamente
+                        {t.signInAgain}
                       </button>
                     </div>
                   )}
@@ -2159,7 +2220,7 @@ export function App() {
                 }`}
               >
                 <FolderOpen className="w-4 h-4" />
-                <span>Lições</span>
+                <span>{t.tabLessons}</span>
               </button>
 
               <button
@@ -2171,7 +2232,7 @@ export function App() {
                 }`}
               >
                 <BarChart3 className="w-4 h-4" />
-                <span>Estatísticas</span>
+                <span>{t.tabStats}</span>
               </button>
 
               <button
@@ -2183,7 +2244,7 @@ export function App() {
                 }`}
               >
                 <Heart className="w-4 h-4" />
-                <span>Favoritos</span>
+                <span>{t.tabFavorites}</span>
               </button>
 
               <button
@@ -2195,7 +2256,7 @@ export function App() {
                 }`}
               >
                 <User className="w-4 h-4" />
-                <span>Perfil</span>
+                <span>{t.tabProfile}</span>
               </button>
             </div>
           </nav>
@@ -2225,13 +2286,13 @@ export function App() {
               ) : (
                 <MicOff className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span className="sm:hidden">Prática</span>
-              <span className="hidden sm:inline">Prática Real</span>
+              <span className="sm:hidden">{t.practiceShort}</span>
+              <span className="hidden sm:inline">{t.practiceFull}</span>
             </button>
 
             <button
               onClick={() => setMetronomeEnabled((v) => !v)}
-              title={metronomeEnabled ? 'Mutar metrônomo' : 'Ativar metrônomo'}
+              title={metronomeEnabled ? t.bpmOff : t.bpmOn}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 metronomeEnabled
                   ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm'
@@ -2243,7 +2304,7 @@ export function App() {
               ) : (
                 <VolumeX className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>{metronomeEnabled ? 'BPM' : 'BPM off'}</span>
+              <span>{metronomeEnabled ? t.bpmOn : t.bpmOff}</span>
             </button>
 
             <button
@@ -2255,12 +2316,12 @@ export function App() {
               }`}
             >
               <Eye className="w-3.5 h-3.5 shrink-0" />
-              <span>Notas</span>
+              <span>{t.notesLabel}</span>
             </button>
 
             <button
               onClick={toggleSelectMeasureMode}
-              title="Escolha o compasso de onde quer começar"
+              title={t.measurePrompt}
               className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 selectMeasureMode
                   ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm'
@@ -2268,13 +2329,13 @@ export function App() {
               }`}
             >
               <Crosshair className="w-3.5 h-3.5 shrink-0" />
-              <span>{selectMeasureMode ? 'Toque no compasso' : 'Compasso'}</span>
+              <span>{selectMeasureMode ? t.measurePrompt : t.measureLabel}</span>
             </button>
 
             <button
               onClick={handleToggleFavorite}
-              title={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-              aria-label={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+              title={isFavorited ? t.removeFromFavorites : t.addToFavorites}
+              aria-label={isFavorited ? t.removeFromFavorites : t.addToFavorites}
               className={`hidden sm:flex items-center justify-center px-2.5 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 isFavorited
                   ? 'bg-rose-600 border-rose-500 text-white shadow-sm'
@@ -2293,7 +2354,7 @@ export function App() {
               }`}
             >
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{markedDone ? 'Praticado!' : 'Concluir'}</span>
+              <span>{markedDone ? t.doneExclamation : t.finishLabel}</span>
             </button>
           </div>
 
@@ -2306,14 +2367,17 @@ export function App() {
               ) : isPlaying && wrongFeedback ? (
                 <div className="rounded-xl border border-rose-500 bg-rose-600 px-3 py-2 text-xs font-semibold text-white flex items-center justify-between gap-2 shadow-md">
                   <span>
-                    Nota errada! Esperado: {wrongFeedback.expected} • Ouvido: {wrongFeedback.heard}
+                    {t.wrongNoteToast(
+                      translateNoteLabel(wrongFeedback.expected, lang),
+                      translateNoteLabel(wrongFeedback.heard, lang)
+                    )}
                   </span>
                 </div>
               ) : (
                 <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/60 px-3 py-1.5 text-xs text-indigo-200 flex items-center gap-2">
                   <Mic className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                   <span>
-                    Prática Real ativa: som das notas mutado • análise ao vivo sem gravação.
+                    {t.practiceActiveHint}
                   </span>
                 </div>
               )}
@@ -2342,14 +2406,14 @@ export function App() {
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4 mb-4 px-2 sm:px-0">
                 <div>
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-700">
-                    <span>{exercise.instrument.name}</span>
+                    <span>{getInstrumentI18n(instrumentId, lang).name}</span>
                     <span>•</span>
-                    <span>{exercise.instrument.transpositionLabel}</span>
+                    <span>{getInstrumentI18n(instrumentId, lang).transposition}</span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">
                     {fullPageView
-                      ? currentLesson.title
-                      : exercise.title}
+                      ? translateLessonTitle(currentLesson.id, currentLesson.title, lang)
+                      : translateStepLabel(exercise.title, lang)}
                   </h2>
                 </div>
               </div>
@@ -2362,6 +2426,7 @@ export function App() {
                   activeFullNote={activeFullNote}
                   wrongNoteKeys={wrongNoteKeys}
                   showNoteNames={showNoteNames}
+                  lang={lang}
                   autoScroll={autoScroll}
                   selectMode={selectMeasureMode}
                   onMeasureSelect={handleSelectFullMeasure}
@@ -2372,6 +2437,7 @@ export function App() {
                   activeNote={activeNote}
                   wrongNoteKeys={wrongNoteKeys}
                   showNoteNames={showNoteNames}
+                  lang={lang}
                   autoScroll={autoScroll}
                   selectMode={selectMeasureMode}
                   onMeasureSelect={handleSelectSingleMeasure}
@@ -2535,8 +2601,8 @@ export function App() {
                   <button
                     onClick={handlePrevExercise}
                     disabled={!canGoPrev}
-                    title="Exercício anterior"
-                    aria-label="Exercício anterior"
+                    title={t.prevExercise}
+                    aria-label={t.prevExercise}
                     className="flex-1 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 disabled:opacity-35 disabled:pointer-events-none border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -2544,8 +2610,8 @@ export function App() {
                   <button
                     onClick={handleNextExercise}
                     disabled={!canGoNext}
-                    title="Próximo exercício"
-                    aria-label="Próximo exercício"
+                    title={t.nextExercise}
+                    aria-label={t.nextExercise}
                     className="flex-1 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 disabled:opacity-35 disabled:pointer-events-none border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -2565,19 +2631,19 @@ export function App() {
                   {isPlaying ? (
                     <>
                       <Square className="w-4 h-4 fill-current" />
-                      <span>Parar</span>
+                      <span>{t.stopLabel}</span>
                     </>
                   ) : (
                     <>
                       <Play className="w-4 h-4 fill-current" />
-                      <span>Tocar</span>
+                      <span>{t.playLabel}</span>
                     </>
                   )}
                 </button>
 
                 <button
                   onClick={toggleSelectMeasureMode}
-                  title="Escolha o compasso de onde quer começar"
+                  title={t.measurePrompt}
                   className={`w-full h-8 flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                     selectMeasureMode
                       ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-sm'
@@ -2586,7 +2652,7 @@ export function App() {
                 >
                   <Crosshair className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">
-                    {selectMeasureMode ? 'Toque no compasso' : 'Compasso'}
+                    {selectMeasureMode ? t.measurePrompt : t.measureLabel}
                   </span>
                 </button>
               </div>
@@ -2610,6 +2676,15 @@ export function App() {
       kickedEmail={authUser?.email ?? null}
       recoveryMode={recoveryMode}
       subscription={subscription}
+      lang={lang}
+      onLanguageChange={(nextLang) => {
+        setLang(nextLang);
+        try {
+          localStorage.setItem('soprolab_language', nextLang);
+        } catch {
+          // ignore
+        }
+      }}
       email={authEmail}
       password={authPassword}
       newPassword={newPassword}

@@ -1,4 +1,5 @@
 import type { StaveNote } from 'vexflow';
+import { translateNoteLabel, type LanguageId } from '../i18n/translations';
 
 export interface RowNoteLabelItem {
   x: number;
@@ -24,7 +25,8 @@ export function collectRowNoteLabel(
   label: string,
   isActive: boolean,
   compact: boolean,
-  isWrong = false
+  isWrong = false,
+  lang: LanguageId = 'pt'
 ): RowNoteLabelItem {
   const headX = vfNote.getNoteHeadBeginX();
   const x = Number.isFinite(headX) ? headX + 5 : vfNote.getAbsoluteX() + 6;
@@ -36,7 +38,7 @@ export function collectRowNoteLabel(
 
   return {
     x,
-    text: formatNoteLabel(label, compact),
+    text: formatNoteLabel(translateNoteLabel(label, lang), compact),
     isActive,
     isWrong,
     bottomY,

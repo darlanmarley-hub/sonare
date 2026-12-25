@@ -1,12 +1,136 @@
 // Supabase Edge Function: validates buyer email against user_plans
-// and sends password-setup link via Brevo API (self-contained for Dashboard or CLI deploy).
+// and sends localized password-setup / recovery link via Brevo API (pt, en, es, it).
 // Deploy with Verify JWT = OFF (--no-verify-jwt)
 
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
+type Lang = 'pt' | 'en' | 'es' | 'it';
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+function normalizeLang(raw?: unknown): Lang | null {
+  if (typeof raw !== 'string') return null;
+  const v = raw.trim().toLowerCase();
+  if (v === 'en' || v.startsWith('en-') || v.startsWith('en_')) return 'en';
+  if (v === 'es' || v.startsWith('es-') || v.startsWith('es_')) return 'es';
+  if (v === 'it' || v.startsWith('it-') || v.startsWith('it_')) return 'it';
+  if (v === 'pt' || v.startsWith('pt-') || v.startsWith('pt_')) return 'pt';
+  return null;
+}
+
+const VALIDATE_COPY: Record<Lang, {
+  defaultName: string;
+  annualLabel: string;
+  lifetimeLabel: string;
+  missingEmail: string;
+  notFound: string;
+  refunded: string;
+  noActivePlan: string;
+  brevoError: string;
+  internalError: string;
+  welcomeSubject: string;
+  recoverySubject: string;
+  welcomeHeading: string;
+  recoveryHeading: string;
+  welcomeIntro: (name: string, plan: string) => string;
+  recoveryIntro: (name: string) => string;
+  welcomeCtaPrompt: string;
+  recoveryCtaPrompt: string;
+  welcomeCtaLabel: string;
+  recoveryCtaLabel: string;
+  fallbackLink: string;
+}> = {
+  pt: {
+    defaultName: 'Estudante',
+    annualLabel: 'Assinatura Anual',
+    lifetimeLabel: 'Acesso Vitalício',
+    missingEmail: 'Informe o e-mail usado na compra.',
+    notFound: 'E-mail não encontrado. Verifique se digitou o mesmo e-mail usado na compra.',
+    refunded: 'Este acesso foi reembolsado e está inativo.',
+    noActivePlan: 'Nenhuma assinatura ativa encontrada para este e-mail.',
+    brevoError: 'Erro ao enviar e-mail pela Brevo.',
+    internalError: 'Erro interno ao validar acesso.',
+    welcomeSubject: 'Valide seu acesso e crie sua senha no Sonare',
+    recoverySubject: 'Recuperação de senha — Sonare',
+    welcomeHeading: 'Bem-vindo ao Sonare!',
+    recoveryHeading: 'Redefinir sua senha',
+    welcomeIntro: (name, plan) => `Olá <strong>${name}</strong>, seu acesso (${plan}) está liberado.`,
+    recoveryIntro: (name) => `Olá <strong>${name}</strong>, recebemos uma solicitação para redefinir a senha da sua conta no <strong>Sonare</strong>.`,
+    welcomeCtaPrompt: 'Clique no botão abaixo para validar seu acesso, criar sua senha e entrar no aplicativo:',
+    recoveryCtaPrompt: 'Clique no botão abaixo para criar uma nova senha e acessar o aplicativo:',
+    welcomeCtaLabel: 'Validar acesso e criar senha',
+    recoveryCtaLabel: 'Criar nova senha',
+    fallbackLink: 'Se o botão não abrir, copie e cole este link no navegador:',
+  },
+  en: {
+    defaultName: 'Student',
+    annualLabel: 'Annual Subscription',
+    lifetimeLabel: 'Lifetime Access',
+    missingEmail: 'Enter the email used for your purchase.',
+    notFound: 'Email not found. Make sure you entered the same email used at checkout.',
+    refunded: 'This access has been refunded and is inactive.',
+    noActivePlan: 'No active subscription found for this email.',
+    brevoError: 'Failed to send email via Brevo.',
+    internalError: 'Internal error while validating access.',
+    welcomeSubject: 'Validate your access & create your Sonare password',
+    recoverySubject: 'Password recovery — Sonare',
+    welcomeHeading: 'Welcome to Sonare!',
+    recoveryHeading: 'Reset your password',
+    welcomeIntro: (name, plan) => `Hi <strong>${name}</strong>, your access (${plan}) is active.`,
+    recoveryIntro: (name) => `Hi <strong>${name}</strong>, we received a request to reset your <strong>Sonare</strong> account password.`,
+    welcomeCtaPrompt: 'Click below to validate your access, create your password, and enter the app:',
+    recoveryCtaPrompt: 'Click below to create a new password and access the app:',
+    welcomeCtaLabel: 'Validate access & create password',
+    recoveryCtaLabel: 'Create new password',
+    fallbackLink: 'If the button does not open, copy and paste this link in your browser:',
+  },
+  es: {
+    defaultName: 'Estudiante',
+    annualLabel: 'Suscripción Anual',
+    lifetimeLabel: 'Acceso Vitalicio',
+    missingEmail: 'Ingresa el correo usado en la compra.',
+    notFound: 'Correo no encontrado. Verifica que hayas escrito el mismo correo de la compra.',
+    refunded: 'Este acceso fue reembolsado y está inactivo.',
+    noActivePlan: 'No se encontró una suscripción activa para este correo.',
+    brevoError: 'Error al enviar correo mediante Brevo.',
+    internalError: 'Error interno al validar el acceso.',
+    welcomeSubject: 'Valida tu acceso y crea tu contraseña en Sonare',
+    recoverySubject: 'Recuperación de contraseña — Sonare',
+    welcomeHeading: '¡Bienvenido a Sonare!',
+    recoveryHeading: 'Restablecer tu contraseña',
+    welcomeIntro: (name, plan) => `Hola <strong>${name}</strong>, tu acceso (${plan}) está activo.`,
+    recoveryIntro: (name) => `Hola <strong>${name}</strong>, recibimos una solicitud para restablecer la contraseña de tu cuenta en <strong>Sonare</strong>.`,
+    welcomeCtaPrompt: 'Haz clic abajo para validar tu acceso, crear tu contraseña y entrar en la app:',
+    recoveryCtaPrompt: 'Haz clic abajo para crear una nueva contraseña y acceder a la app:',
+    welcomeCtaLabel: 'Validar acceso y crear contraseña',
+    recoveryCtaLabel: 'Crear nueva contraseña',
+    fallbackLink: 'Si el botón no abre, copia y pega este enlace en tu navegador:',
+  },
+  it: {
+    defaultName: 'Studente',
+    annualLabel: 'Abbonamento Annuale',
+    lifetimeLabel: 'Accesso a Vita',
+    missingEmail: 'Inserisci l’email usata per l’acquisto.',
+    notFound: 'Email non trovata. Verifica di aver inserito la stessa email usata per l’acquisto.',
+    refunded: 'Questo accesso è stato rimborsato ed è inattivo.',
+    noActivePlan: 'Nessun abbonamento attivo trovato per questa email.',
+    brevoError: 'Errore durante l’invio dell’email tramite Brevo.',
+    internalError: 'Errore interno durante la convalida dell’accesso.',
+    welcomeSubject: 'Convalida il tuo accesso e crea la password su Sonare',
+    recoverySubject: 'Recupero password — Sonare',
+    welcomeHeading: 'Benvenuto in Sonare!',
+    recoveryHeading: 'Reimposta la tua password',
+    welcomeIntro: (name, plan) => `Ciao <strong>${name}</strong>, il tuo accesso (${plan}) è attivo.`,
+    recoveryIntro: (name) => `Ciao <strong>${name}</strong>, abbiamo ricevuto una richiesta per reimpostare la password del tuo account <strong>Sonare</strong>.`,
+    welcomeCtaPrompt: 'Clicca qui sotto per convalidare l’accesso, creare la tua password ed entrare nell’app:',
+    recoveryCtaPrompt: 'Clicca qui sotto per creare una nuova password e accedere all’app:',
+    welcomeCtaLabel: 'Convalida accesso e crea password',
+    recoveryCtaLabel: 'Crea nuova password',
+    fallbackLink: 'Se il pulsante non si apre, copia e incolla questo link nel browser:',
+  },
 };
 
 async function sendAccessEmailViaBrevo(params: {
@@ -16,24 +140,31 @@ async function sendAccessEmailViaBrevo(params: {
   planoId?: 'anual' | 'vitalicio';
   redirectTo?: string;
   mode?: 'welcome' | 'recovery';
+  lang: Lang;
 }): Promise<{ ok: boolean; status?: number; error?: string }> {
   const {
     admin,
     email,
-    name = 'Estudante',
     planoId = 'anual',
     redirectTo,
     mode = 'welcome',
+    lang,
   } = params;
+  const copy = VALIDATE_COPY[lang];
+  const name = params.name || copy.defaultName;
   const brevoKey = Deno.env.get('BREVO_API_KEY');
   if (!brevoKey) {
     return { ok: false, error: 'BREVO_API_KEY not configured' };
   }
 
+  const finalRedirect = redirectTo
+    ? `${redirectTo.replace(/\/$/, '')}/?lang=${lang}`
+    : undefined;
+
   const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({
     type: 'recovery',
     email,
-    options: redirectTo ? { redirectTo } : undefined,
+    options: finalRedirect ? { redirectTo: finalRedirect } : undefined,
   });
 
   if (linkErr || !linkData?.properties?.action_link) {
@@ -46,20 +177,14 @@ async function sendAccessEmailViaBrevo(params: {
   const actionLink = linkData.properties.action_link;
   const senderEmail = Deno.env.get('BREVO_SENDER_EMAIL') || 'contato@darlanmarley.com';
   const senderName = Deno.env.get('BREVO_SENDER_NAME') || 'Sonare';
-  const planLabel = planoId === 'vitalicio' ? 'Acesso Vitalício' : 'Assinatura Anual';
+  const planLabel = planoId === 'vitalicio' ? copy.lifetimeLabel : copy.annualLabel;
 
   const isRecovery = mode === 'recovery';
-  const subject = isRecovery
-    ? 'Recuperação de senha — Sonare'
-    : 'Valide seu acesso e crie sua senha no Sonare';
-  const heading = isRecovery ? 'Redefinir sua senha' : 'Bem-vindo ao Sonare!';
-  const intro = isRecovery
-    ? `Olá <strong>${name}</strong>, recebemos uma solicitação para redefinir a senha da sua conta no <strong>Sonare</strong>.`
-    : `Olá <strong>${name}</strong>, seu acesso (${planLabel}) está liberado.`;
-  const ctaPrompt = isRecovery
-    ? 'Clique no botão abaixo para criar uma nova senha e acessar o aplicativo:'
-    : 'Clique no botão abaixo para validar seu acesso, criar sua senha e entrar no aplicativo:';
-  const ctaLabel = isRecovery ? 'Criar nova senha' : 'Validar acesso e criar senha';
+  const subject = isRecovery ? copy.recoverySubject : copy.welcomeSubject;
+  const heading = isRecovery ? copy.recoveryHeading : copy.welcomeHeading;
+  const intro = isRecovery ? copy.recoveryIntro(name) : copy.welcomeIntro(name, planLabel);
+  const ctaPrompt = isRecovery ? copy.recoveryCtaPrompt : copy.welcomeCtaPrompt;
+  const ctaLabel = isRecovery ? copy.recoveryCtaLabel : copy.welcomeCtaLabel;
 
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
@@ -84,7 +209,7 @@ async function sendAccessEmailViaBrevo(params: {
             ${ctaLabel}
           </a>
           <p style="margin: 20px 0 0; color: #94a3b8; font-size: 12px;">
-            Se o botão não abrir, copie e cole este link no navegador:<br />
+            ${copy.fallbackLink}<br />
             <span style="word-break: break-all; color: #a5b4fc;">${actionLink}</span>
           </p>
         </div>
@@ -105,17 +230,20 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
+  let requestedLang: Lang = 'pt';
   try {
-    const { email: rawEmail, redirectTo, mode } = (await req.json()) as {
+    const { email: rawEmail, redirectTo, mode, lang: rawLang } = (await req.json()) as {
       email?: string;
       redirectTo?: string;
       mode?: 'welcome' | 'recovery';
+      lang?: string;
     };
+    requestedLang = normalizeLang(rawLang) ?? 'pt';
     const email = rawEmail?.trim().toLowerCase();
 
     if (!email) {
       return new Response(
-        JSON.stringify({ ok: false, error: 'Informe o e-mail usado na compra.' }),
+        JSON.stringify({ ok: false, error: VALIDATE_COPY[requestedLang].missingEmail }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -136,11 +264,12 @@ Deno.serve(async (req) => {
       user = usersData.users.find((u) => u.email?.toLowerCase() === email);
       if (user || usersData.users.length < 1000) break;
     }
+
     if (!user) {
       return new Response(
         JSON.stringify({
           ok: false,
-          error: 'E-mail não encontrado. Verifique se digitou o mesmo e-mail usado na compra.',
+          error: VALIDATE_COPY[requestedLang].notFound,
         }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
@@ -148,12 +277,19 @@ Deno.serve(async (req) => {
 
     const { data: planRow, error: planErr } = await admin
       .from('user_plans')
-      .select('plano_id, status, data_final')
+      .select('plano_id, status, data_final, language')
       .eq('user_id', user.id)
       .limit(1)
       .maybeSingle();
 
     if (planErr) throw planErr;
+
+    const effectiveLang: Lang =
+      normalizeLang(rawLang) ??
+      normalizeLang(planRow?.language) ??
+      normalizeLang(user.user_metadata?.language) ??
+      'pt';
+    const copy = VALIDATE_COPY[effectiveLang];
 
     const isExpired =
       planRow?.plano_id === 'anual' &&
@@ -166,15 +302,15 @@ Deno.serve(async (req) => {
           ok: false,
           error:
             planRow?.status === 'reembolsado'
-              ? 'Este acesso foi reembolsado e está inativo.'
-              : 'Nenhuma assinatura ativa encontrada para este e-mail.',
+              ? copy.refunded
+              : copy.noActivePlan,
         }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     const displayName =
-      (user.user_metadata?.display_name as string | undefined) || 'Estudante';
+      (user.user_metadata?.display_name as string | undefined) || copy.defaultName;
 
     const brevoResult = await sendAccessEmailViaBrevo({
       admin,
@@ -183,13 +319,14 @@ Deno.serve(async (req) => {
       planoId: planRow.plano_id as 'anual' | 'vitalicio',
       redirectTo,
       mode: mode === 'recovery' ? 'recovery' : 'welcome',
+      lang: effectiveLang,
     });
 
     if (!brevoResult.ok) {
       return new Response(
         JSON.stringify({
           ok: false,
-          error: brevoResult.error || 'Erro ao enviar e-mail pela Brevo.',
+          error: brevoResult.error || copy.brevoError,
         }),
         { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
@@ -198,6 +335,7 @@ Deno.serve(async (req) => {
     return new Response(
       JSON.stringify({
         ok: true,
+        lang: effectiveLang,
         plano_id: planRow.plano_id,
         brevo_status: brevoResult.status,
       }),
@@ -213,7 +351,7 @@ Deno.serve(async (req) => {
     return new Response(
       JSON.stringify({
         ok: false,
-        error: errMsg || 'Erro interno ao validar acesso.',
+        error: errMsg || VALIDATE_COPY[requestedLang].internalError,
       }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

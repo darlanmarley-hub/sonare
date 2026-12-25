@@ -20,12 +20,14 @@ import {
   scrollRowIntoSafeView,
   type RowNoteLabelItem,
 } from './sheetLabelHelper';
+import type { LanguageId } from '../i18n/translations';
 
 interface SheetMusicProps {
   exercise: Exercise;
   activeNote: { measureIdx: number; noteIdx: number } | null;
   wrongNoteKeys?: Set<string>;
   showNoteNames: boolean;
+  lang?: LanguageId;
   autoScroll?: boolean;
   selectMode?: boolean;
   onMeasureSelect?: (measureIdx: number) => void;
@@ -42,6 +44,7 @@ interface SystemRowProps {
   activeNote: { measureIdx: number; noteIdx: number } | null;
   wrongNoteKeys?: Set<string>;
   showNoteNames: boolean;
+  lang: LanguageId;
   isActiveRow: boolean;
   autoScroll: boolean;
   selectMode?: boolean;
@@ -55,6 +58,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
   activeNote,
   wrongNoteKeys,
   showNoteNames,
+  lang,
   isActiveRow,
   autoScroll,
   selectMode,
@@ -306,7 +310,8 @@ const SystemRow: React.FC<SystemRowProps> = ({
                   n.label,
                   isThisActive,
                   compactLabels,
-                  isThisWrong
+                  isThisWrong,
+                  lang
                 )
               );
             }
@@ -370,7 +375,7 @@ const SystemRow: React.FC<SystemRowProps> = ({
     const observer = new ResizeObserver(() => renderRow());
     observer.observe(container);
     return () => observer.disconnect();
-  }, [exercise, rowIndex, measuresPerRow, activeNote, wrongNoteKeys, showNoteNames, selectMode, onMeasureSelect]);
+  }, [exercise, rowIndex, measuresPerRow, activeNote, wrongNoteKeys, showNoteNames, lang, selectMode, onMeasureSelect]);
 
   return (
     <div ref={rowWrapperRef} className="relative">
@@ -388,6 +393,7 @@ export const SheetMusic: React.FC<SheetMusicProps> = ({
   activeNote,
   wrongNoteKeys,
   showNoteNames,
+  lang = 'pt',
   autoScroll = true,
   selectMode = false,
   onMeasureSelect,
@@ -442,6 +448,7 @@ export const SheetMusic: React.FC<SheetMusicProps> = ({
             activeNote={activeNote}
             wrongNoteKeys={wrongNoteKeys}
             showNoteNames={showNoteNames}
+            lang={lang}
             isActiveRow={isActiveRow}
             autoScroll={autoScroll}
             selectMode={selectMode}

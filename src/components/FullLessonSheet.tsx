@@ -21,12 +21,14 @@ import {
   scrollRowIntoSafeView,
   type RowNoteLabelItem,
 } from './sheetLabelHelper';
+import { translateStepLabel, type LanguageId } from '../i18n/translations';
 
 interface SingleLineSheetProps {
   exercise: Exercise;
   activeNote: { measureIdx: number; noteIdx: number } | null;
   wrongNoteKeys?: Set<string>;
   showNoteNames: boolean;
+  lang: LanguageId;
   autoScroll: boolean;
   selectMode?: boolean;
   onMeasureSelect?: (measureIdx: number) => void;
@@ -37,6 +39,7 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
   activeNote,
   wrongNoteKeys,
   showNoteNames,
+  lang,
   autoScroll,
   selectMode,
   onMeasureSelect,
@@ -320,7 +323,8 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
                     n.label,
                     isThisActive,
                     compactLabels,
-                    isThisWrong
+                    isThisWrong,
+                    lang
                   )
                 );
               }
@@ -386,7 +390,7 @@ const SingleLineSheet: React.FC<SingleLineSheetProps> = ({
     const observer = new ResizeObserver(() => renderSheet());
     observer.observe(container);
     return () => observer.disconnect();
-  }, [exercise, activeNote, wrongNoteKeys, showNoteNames, selectMode, onMeasureSelect]);
+  }, [exercise, activeNote, wrongNoteKeys, showNoteNames, lang, selectMode, onMeasureSelect]);
 
   useEffect(() => {
     if (!autoScroll || !activeNote) {
@@ -435,6 +439,7 @@ interface FullLessonSheetProps {
   } | null;
   wrongNoteKeys?: Set<string>;
   showNoteNames: boolean;
+  lang?: LanguageId;
   autoScroll: boolean;
   selectMode?: boolean;
   onMeasureSelect?: (exerciseIdx: number, measureIdx: number) => void;
@@ -446,6 +451,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
   activeFullNote,
   wrongNoteKeys,
   showNoteNames,
+  lang = 'pt',
   autoScroll,
   selectMode = false,
   onMeasureSelect,
@@ -498,7 +504,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
                   isActiveExercise ? 'text-indigo-700' : 'text-slate-600'
                 }`}
               >
-                {stepInfo.step}. {stepInfo.label}
+                {stepInfo.step}. {translateStepLabel(stepInfo.label, lang)}
               </span>
             </div>
 
@@ -516,6 +522,7 @@ export const FullLessonSheet: React.FC<FullLessonSheetProps> = ({
                 }
                 wrongNoteKeys={exWrongKeys}
                 showNoteNames={showNoteNames}
+                lang={lang}
                 autoScroll={autoScroll}
                 selectMode={selectMode}
                 onMeasureSelect={
