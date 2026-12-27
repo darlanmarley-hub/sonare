@@ -2000,13 +2000,13 @@ export function App() {
                       {recoveryMode ? (
                         <div className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-950/40 p-3">
                           <div className="text-xs font-semibold text-indigo-200">
-                            Definir nova senha
+                            {t.setNewPasswordTitle}
                           </div>
                           <input
                             type="password"
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
-                            placeholder="Nova senha (mín. 6 caracteres)"
+                            placeholder={t.newPasswordPlaceholder}
                             className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                           />
                           {authError && <p className="text-xs text-rose-300">{authError}</p>}
@@ -2016,21 +2016,21 @@ export function App() {
                             onClick={() => void handleUpdatePassword()}
                             className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
                           >
-                            Salvar nova senha
+                            {t.saveNewPassword}
                           </button>
                         </div>
                       ) : authUser ? (
                         <div className="space-y-2">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="text-slate-400">Conta sincronizada (múltiplos acessos)</span>
+                            <span className="text-slate-400">{t.syncedAccountLabel}</span>
                             <span className="font-mono text-indigo-300 truncate">{authUser.email}</span>
                           </div>
                           {subscription && (
                             <div className="flex items-center justify-between gap-2 text-xs rounded-xl bg-slate-800/70 px-3 py-2 border border-slate-700/70">
                               <span className="text-slate-300 font-medium">
                                 {subscription.plano_id === 'vitalicio'
-                                  ? 'Plano Vitalício'
-                                  : 'Assinatura Anual'}
+                                  ? t.lifetimePlan
+                                  : t.annualPlan}
                               </span>
                               <span
                                 className={`font-semibold ${
@@ -2041,11 +2041,15 @@ export function App() {
                               >
                                 {subscription.status === 'ativo'
                                   ? subscription.data_final
-                                    ? `Ativo até ${new Date(subscription.data_final).toLocaleDateString('pt-BR')}`
-                                    : 'Ativo (Vitalício)'
+                                    ? t.activeUntil(
+                                        new Date(subscription.data_final).toLocaleDateString(
+                                          t.dateLocale
+                                        )
+                                      )
+                                    : t.activeLifetime
                                   : subscription.status === 'reembolsado'
-                                  ? 'Reembolsado'
-                                  : 'Inativo'}
+                                  ? t.statusRefunded
+                                  : t.statusInactive}
                               </span>
                             </div>
                           )}
@@ -2054,21 +2058,21 @@ export function App() {
                       ) : (
                         <div className="space-y-2">
                           <div className="text-xs font-semibold text-slate-300">
-                            Entrar para sincronizar na nuvem
+                            {t.signInToSyncTitle}
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <input
                               type="email"
                               value={authEmail}
                               onChange={(e) => setAuthEmail(e.target.value)}
-                              placeholder="E-mail"
+                              placeholder={t.emailPlaceholder}
                               className="bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                             />
                             <input
                               type="password"
                               value={authPassword}
                               onChange={(e) => setAuthPassword(e.target.value)}
-                              placeholder="Senha"
+                              placeholder={t.passwordPlaceholder}
                               className="bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                             />
                           </div>
@@ -2085,7 +2089,7 @@ export function App() {
                               onClick={() => void handleAuthSubmit('signin')}
                               className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
                             >
-                              Entrar
+                              {t.signInBtn}
                             </button>
                             <button
                               type="button"
@@ -2093,7 +2097,7 @@ export function App() {
                               onClick={() => void handleAuthSubmit('signup')}
                               className="px-3.5 py-1.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold text-slate-200 cursor-pointer"
                             >
-                              Criar conta
+                              {t.createAccountBtn}
                             </button>
                             <button
                               type="button"
@@ -2101,7 +2105,7 @@ export function App() {
                               onClick={() => void handlePasswordResetRequest()}
                               className="ml-auto text-xs text-indigo-300 hover:text-indigo-200 underline cursor-pointer"
                             >
-                              Esqueci minha senha
+                              {t.forgotPasswordBtn}
                             </button>
                           </div>
                         </div>

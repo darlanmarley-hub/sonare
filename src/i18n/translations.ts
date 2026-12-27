@@ -84,6 +84,23 @@ export interface UITranslations {
   signOut: string;
   signedOutLocal: string;
   signInAgain: string;
+  syncedAccountLabel: string;
+  lifetimePlan: string;
+  annualPlan: string;
+  activeUntil: (dateStr: string) => string;
+  activeLifetime: string;
+  statusRefunded: string;
+  statusInactive: string;
+  setNewPasswordTitle: string;
+  newPasswordPlaceholder: string;
+  saveNewPassword: string;
+  signInToSyncTitle: string;
+  emailPlaceholder: string;
+  passwordPlaceholder: string;
+  signInBtn: string;
+  createAccountBtn: string;
+  forgotPasswordBtn: string;
+  dateLocale: string;
 
   // Sheet view
   practiceShort: string;
@@ -183,6 +200,23 @@ export const TRANSLATIONS: Record<LanguageId, UITranslations> = {
     signOut: 'Sair da conta',
     signedOutLocal: 'Você saiu da conta local.',
     signInAgain: 'Entrar novamente',
+    syncedAccountLabel: 'Conta sincronizada (múltiplos acessos)',
+    lifetimePlan: 'Plano Vitalício',
+    annualPlan: 'Assinatura Anual',
+    activeUntil: (dateStr) => `Ativo até ${dateStr}`,
+    activeLifetime: 'Ativo (Vitalício)',
+    statusRefunded: 'Reembolsado',
+    statusInactive: 'Inativo',
+    setNewPasswordTitle: 'Definir nova senha',
+    newPasswordPlaceholder: 'Nova senha (mín. 6 caracteres)',
+    saveNewPassword: 'Salvar nova senha',
+    signInToSyncTitle: 'Entrar para sincronizar na nuvem',
+    emailPlaceholder: 'E-mail',
+    passwordPlaceholder: 'Senha',
+    signInBtn: 'Entrar',
+    createAccountBtn: 'Criar conta',
+    forgotPasswordBtn: 'Esqueci minha senha',
+    dateLocale: 'pt-BR',
 
     practiceShort: 'Prática',
     practiceFull: 'Prática Real',
@@ -281,6 +315,23 @@ export const TRANSLATIONS: Record<LanguageId, UITranslations> = {
     signOut: 'Sign out',
     signedOutLocal: 'You signed out of the local account.',
     signInAgain: 'Sign in again',
+    syncedAccountLabel: 'Synced account (multi-device access)',
+    lifetimePlan: 'Lifetime Plan',
+    annualPlan: 'Annual Subscription',
+    activeUntil: (dateStr) => `Active until ${dateStr}`,
+    activeLifetime: 'Active (Lifetime)',
+    statusRefunded: 'Refunded',
+    statusInactive: 'Inactive',
+    setNewPasswordTitle: 'Set new password',
+    newPasswordPlaceholder: 'New password (min. 6 characters)',
+    saveNewPassword: 'Save new password',
+    signInToSyncTitle: 'Sign in to sync to the cloud',
+    emailPlaceholder: 'Email',
+    passwordPlaceholder: 'Password',
+    signInBtn: 'Sign in',
+    createAccountBtn: 'Create account',
+    forgotPasswordBtn: 'Forgot my password',
+    dateLocale: 'en-US',
 
     practiceShort: 'Practice',
     practiceFull: 'Live Practice',
@@ -379,6 +430,23 @@ export const TRANSLATIONS: Record<LanguageId, UITranslations> = {
     signOut: 'Cerrar sesión',
     signedOutLocal: 'Saliste de la cuenta local.',
     signInAgain: 'Entrar de nuevo',
+    syncedAccountLabel: 'Cuenta sincronizada (múltiples accesos)',
+    lifetimePlan: 'Plan Vitalicio',
+    annualPlan: 'Suscripción Anual',
+    activeUntil: (dateStr) => `Activo hasta ${dateStr}`,
+    activeLifetime: 'Activo (Vitalicio)',
+    statusRefunded: 'Reembolsado',
+    statusInactive: 'Inactivo',
+    setNewPasswordTitle: 'Definir nueva contraseña',
+    newPasswordPlaceholder: 'Nueva contraseña (mín. 6 caracteres)',
+    saveNewPassword: 'Guardar nueva contraseña',
+    signInToSyncTitle: 'Inicia sesión para sincronizar en la nube',
+    emailPlaceholder: 'Correo electrónico',
+    passwordPlaceholder: 'Contraseña',
+    signInBtn: 'Entrar',
+    createAccountBtn: 'Crear cuenta',
+    forgotPasswordBtn: 'Olvidé mi contraseña',
+    dateLocale: 'es-ES',
 
     practiceShort: 'Práctica',
     practiceFull: 'Práctica Real',
@@ -477,6 +545,23 @@ export const TRANSLATIONS: Record<LanguageId, UITranslations> = {
     signOut: 'Esci dall’account',
     signedOutLocal: 'Sei uscito dall’account locale.',
     signInAgain: 'Accedi di nuovo',
+    syncedAccountLabel: 'Account sincronizzato (accessi multipli)',
+    lifetimePlan: 'Piano a Vita',
+    annualPlan: 'Abbonamento Annuale',
+    activeUntil: (dateStr) => `Attivo fino al ${dateStr}`,
+    activeLifetime: 'Attivo (A vita)',
+    statusRefunded: 'Rimborsato',
+    statusInactive: 'Inattivo',
+    setNewPasswordTitle: 'Imposta nuova password',
+    newPasswordPlaceholder: 'Nuova password (min. 6 caratteri)',
+    saveNewPassword: 'Salva nuova password',
+    signInToSyncTitle: 'Accedi per sincronizzare sul cloud',
+    emailPlaceholder: 'Email',
+    passwordPlaceholder: 'Password',
+    signInBtn: 'Accedi',
+    createAccountBtn: 'Crea account',
+    forgotPasswordBtn: 'Password dimenticata',
+    dateLocale: 'it-IT',
 
     practiceShort: 'Pratica',
     practiceFull: 'Pratica Reale',
